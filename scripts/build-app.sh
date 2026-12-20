@@ -4,14 +4,18 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="AI Passport Mic"
 EXECUTABLE="AIPassportMic"
-VERSION="${AIPM_VERSION:-1.1.0}"
+VERSION="${AIPM_VERSION:-1.2.0}"
 BUNDLE_ID="${AIPM_BUNDLE_ID:-io.github.lewangdev.AIPassportMic}"
 INSTALL_DIR="${AIPM_INSTALL_DIR:-$HOME/Applications}"
 APP="$INSTALL_DIR/$APP_NAME.app"
 
 echo "==> Building $APP_NAME (release)..."
 cd "$ROOT"
-swift build -c release
+# AIPM_UNIVERSAL=1 同时编译 Apple Silicon 与 Intel（发布用）；默认只编译本机架构。
+BUILD_ARGS=(-c release)
+if [ "${AIPM_UNIVERSAL:-0}" = "1" ]; then BUILD_ARGS+=(--arch arm64 --arch x86_64); fi
+swift build "${BUILD_ARGS[@]}"
+BIN_DIR="$(swift build "${BUILD_ARGS[@]}" --show-bin-path)"
 
 # 自带虚拟麦克风驱动（基于 BlackHole 编译），App 首次启动时引导安装，用户无需单独装 BlackHole。
 if [ "${AIPM_SKIP_DRIVER:-0}" != "1" ]; then
@@ -19,13 +23,16 @@ if [ "${AIPM_SKIP_DRIVER:-0}" != "1" ]; then
 fi
 
 echo "==> Packaging $APP..."
-pkill -x "$EXECUTABLE" 2>/dev/null || true
-pkill -x BeanMic 2>/dev/null || true     # 改名前的旧版本
-sleep 0.3
+# 打包到自定义目录（如制作发布包）时不打断正在运行的 App。
+if [ -z "${AIPM_INSTALL_DIR:-}" ]; then
+  pkill -x "$EXECUTABLE" 2>/dev/null || true
+  pkill -x BeanMic 2>/dev/null || true     # 改名前的旧版本
+  sleep 0.3
+fi
 
 rm -rf "$APP/Contents/Resources/AIPassportMicAudio.driver"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$ROOT/.build/release/$EXECUTABLE" "$APP/Contents/MacOS/$EXECUTABLE"
+cp "$BIN_DIR/$EXECUTABLE" "$APP/Contents/MacOS/$EXECUTABLE"
 if [ -d "$ROOT/.build/driver/AIPassportMicAudio.driver" ]; then
   cp -R "$ROOT/.build/driver/AIPassportMicAudio.driver" "$APP/Contents/Resources/"
 fi
