@@ -173,6 +173,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menu.addItem(syncFnItem)
         }
 
+        if let st = controller.passport { menu.addItem(passportItem(st)) }
+
         let autoDelItem = NSMenuItem(title: "结束后清理临时录音", action: #selector(toggleAutoDelete), keyEquivalent: "")
         autoDelItem.target = self
         autoDelItem.state = controller.autoDeleteTempRecording ? .on : .off
@@ -214,6 +216,99 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         statusItem.menu = menu
     }
+
+    // MARK: AI Passport 键鼠
+
+    private func passportItem(_ st: PassportState) -> NSMenuItem {
+        let root = NSMenuItem(title: "AI Passport 键鼠：\(st.mode.label)模式", action: nil, keyEquivalent: "")
+        let menu = NSMenu()
+
+        for mode in PassportMode.allCases where mode != .mouse || st.hasIMU {
+            let item = NSMenuItem(title: "\(mode.label)模式", action: #selector(selectPassportMode(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = Int(mode.rawValue)
+            item.state = mode == st.mode ? .on : .off
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+
+        let pair = NSMenuItem(title: st.attached ? "已作为蓝牙键鼠连接" : "配对为蓝牙键鼠…",
+                              action: st.attached ? nil : #selector(pairPassport), keyEquivalent: "")
+        pair.target = self
+        menu.addItem(pair)
+        menu.addItem(.separator())
+
+        for k in 0..<3 {
+            for g in 0..<3 {
+                let slot = "\(PassportState.keyNames[k]) \(PassportState.gestureNames[g])"
+                if PassportState.isReserved(key: k, gesture: g) {
+                    menu.addItem(NSMenuItem(title: "\(slot)：切换模式（固定）", action: nil, keyEquivalent: ""))
+                    continue
+                }
+                let current = st.keys[k][g]
+                let item = NSMenuItem(title: "\(slot)：\(current.label)", action: nil, keyEquivalent: "")
+                let sub = NSMenu()
+                for (i, preset) in PassportAction.presets.enumerated() {
+                    let p = NSMenuItem(title: preset.title, action: #selector(selectPassportKey(_:)), keyEquivalent: "")
+                    p.target = self
+                    p.representedObject = [k, g, i]
+                    p.state = preset.action == current ? .on : .off
+                    sub.addItem(p)
+                }
+                sub.addItem(.separator())
+                let custom = NSMenuItem(title: "自定义快捷键…", action: #selector(recordPassportKey(_:)), keyEquivalent: "")
+                custom.target = self
+                custom.representedObject = [k, g]
+                sub.addItem(custom)
+                item.submenu = sub
+                menu.addItem(item)
+            }
+        }
+        let reset = NSMenuItem(title: "恢复默认按键", action: #selector(resetPassportKeys), keyEquivalent: "")
+        reset.target = self
+        menu.addItem(reset)
+
+        if st.hasIMU {
+            menu.addItem(.separator())
+            let item = NSMenuItem(title: "鼠标灵敏度：\(st.sensitivity)", action: nil, keyEquivalent: "")
+            let sub = NSMenu()
+            for v in 1...10 {
+                let s = NSMenuItem(title: "\(v)", action: #selector(selectPassportSensitivity(_:)), keyEquivalent: "")
+                s.target = self
+                s.tag = v
+                s.state = v == st.sensitivity ? .on : .off
+                sub.addItem(s)
+            }
+            item.submenu = sub
+            menu.addItem(item)
+        }
+        root.submenu = menu
+        return root
+    }
+
+    @objc private func selectPassportMode(_ sender: NSMenuItem) {
+        if let mode = PassportMode(rawValue: UInt8(sender.tag)) { controller.setPassportMode(mode) }
+    }
+
+    @objc private func selectPassportKey(_ sender: NSMenuItem) {
+        guard let v = sender.representedObject as? [Int], v.count == 3 else { return }
+        controller.setPassportKey(key: v[0], gesture: v[1], action: PassportAction.presets[v[2]].action)
+    }
+
+    @objc private func recordPassportKey(_ sender: NSMenuItem) {
+        guard let v = sender.representedObject as? [Int], v.count == 2 else { return }
+        let slot = "\(PassportState.keyNames[v[0]]) \(PassportState.gestureNames[v[1]])"
+        if let action = ShortcutRecorder.record(title: "设置「\(slot)」") {
+            controller.setPassportKey(key: v[0], gesture: v[1], action: action)
+        }
+    }
+
+    @objc private func selectPassportSensitivity(_ sender: NSMenuItem) {
+        controller.setPassportSensitivity(sender.tag)
+    }
+
+    @objc private func pairPassport() { controller.pairPassport() }
+    @objc private func resetPassportKeys() { controller.resetPassportKeys() }
 
     @objc private func toggleRecording() {
         controller.toggleRecordingFromMac()

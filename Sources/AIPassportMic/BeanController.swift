@@ -71,6 +71,9 @@ final class BeanController {
         return Double(bat) / 100.0 * 8.0
     }
 
+    /// AI Passport 的键鼠设置；连接的是其它录音豆或旧固件时为 nil
+    private(set) var passport: PassportState? { didSet { if passport != oldValue { onChange?() } } }
+
     var shortcutMode: ShortcutMode {
         didSet {
             UserDefaults.standard.set(shortcutMode.rawValue, forKey: "shortcutMode")
@@ -178,6 +181,7 @@ final class BeanController {
         streamPhase = .idle
         streamStalled = false
         session = nil
+        passport = nil
         link.dropConnection()
         connectTask?.cancel()
         connectTask = nil
@@ -396,6 +400,10 @@ final class BeanController {
                 if !(Rx.isTransport(pkt) && (pkt.id == Rx.fileSlice || pkt.id == Rx.fileSliceMark)) {
                     Log.write(String(format: "BLE RX frame %02X/%02X st=%02X len=%d", pkt.type, pkt.id, pkt.status, pkt.payload.count))
                 }
+                if pkt.type == PassportCmd.type, pkt.id == PassportCmd.get,
+                   let st = PassportState(payload: Array(pkt.payload)) {
+                    Task { @MainActor in self.passport = st }
+                }
                 prev?(pkt)
             }
         }
@@ -404,6 +412,10 @@ final class BeanController {
         connectionState = .ready
         lastStatusNote = ""
         startBatteryPolling()
+        // AI Passport 的序列号以 apd3 开头；旧固件不认识这条命令，超时即视为不支持
+        if info?.serial.lowercased().hasPrefix("apd3") == true {
+            sendPassport(PassportCmd.get, timeout: 3)
+        }
 
         // 常驻麦模式断线重连 / 重启自动续接：若录音豆本身已经在录音中，直接接管实时流
         if info?.recording == true {
@@ -415,6 +427,36 @@ final class BeanController {
             }
         } else {
             Log.write("录音豆就绪，等待按键触发")
+        }
+    }
+
+    // MARK: AI Passport 键鼠设置
+
+    func setPassportMode(_ mode: PassportMode) { sendPassport(PassportCmd.setMode, [mode.rawValue]) }
+    func setPassportSensitivity(_ v: Int) { sendPassport(PassportCmd.setMouse, [UInt8(clamping: v)]) }
+    func pairPassport() { sendPassport(PassportCmd.pair) }
+    func resetPassportKeys() { sendPassport(PassportCmd.resetKeys) }
+
+    func setPassportKey(key: Int, gesture: Int, action: PassportAction) {
+        guard var st = passport, !PassportState.isReserved(key: key, gesture: gesture) else { return }
+        st.keys[key][gesture] = action
+        sendPassport(PassportCmd.setKeymap, st.keymapPayload)
+    }
+
+    /// 每条命令的回复都带完整的最新状态，以设备为准刷新菜单。
+    private func sendPassport(_ id: UInt8, _ payload: [UInt8] = [], timeout: Double = 4) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let pkt = try await self.link.request(
+                    Frame.encode(type: PassportCmd.type, id: id, payload: payload),
+                    timeout: timeout, label: String(format: "键鼠设置 %02X", id)
+                ) { $0.type == PassportCmd.type && $0.id == id }
+                if !pkt.isSuccess { Log.write(String(format: "设备拒绝键鼠设置 %02X", id)) }
+                if let st = PassportState(payload: Array(pkt.payload)) { self.passport = st }
+            } catch {
+                Log.write("键鼠设置失败：\(error)")
+            }
         }
     }
 
@@ -452,6 +494,7 @@ final class BeanController {
         streamPhase = .idle
         streamStalled = false
         session = nil
+        passport = nil
         connectionState = .searching
         connectTask?.cancel()
         connectTask = nil

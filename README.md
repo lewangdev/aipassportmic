@@ -93,7 +93,9 @@ sudo rm -rf /Library/Audio/Plug-Ins/HAL/AIPassportMicAudio.driver && sudo killal
 
 ## AI Passport Firmware
 
-The [`firmware/`](firmware/) directory contains the microphone firmware for FoloToy AI Passport. It makes AI Passport advertise as a soundcore Work (D3200) recorder, so the app needs no device-specific changes. The device has a dark on-screen UI (mic, device status, and power-settings pages); press OK to open or close the mic. After a period of inactivity it turns the screen off and then deep-sleeps; any key wakes it.
+The [`firmware/`](firmware/) directory contains the microphone firmware for FoloToy AI Passport. It speaks the soundcore Work (D3200) protocol, so the app treats it as a recorder. The device has a dark on-screen UI (mic, device status, and power-settings pages); press OK to open or close the mic. After a period of inactivity it turns the screen off and then deep-sleeps; any key wakes it.
+
+Long-press ▲ to turn the three keys into a Bluetooth keyboard or, on the Motion variant, the device into an air mouse. Key mappings and mouse sensitivity are set in the app menu under "AI Passport 键鼠". See the [firmware README](firmware/README.md#keyboard-and-air-mouse-modes).
 
 - **Download**: `AI-Passport-Mic-firmware-<version>.bin` from [GitHub Releases](https://github.com/lewangdev/aipassportmic/releases).
 - **Flash**: it is a complete merged image; write it at address `0x0` (this replaces the firmware and settings on the device):
