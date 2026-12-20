@@ -70,7 +70,7 @@ fi
 
 [ -n "$SIGN_ID" ] || SIGN_ID="-"
 if [ "$SIGN_ID" = "-" ]; then
-  echo "==> Signing ad-hoc (no local Apple Development certificate found)"
+  echo "==> Signing ad-hoc"
 else
   echo "==> Signing with: $SIGN_ID"
 fi
