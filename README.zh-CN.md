@@ -106,6 +106,8 @@ sudo rm -rf /Library/Audio/Plug-Ins/HAL/AIPassportMicAudio.driver && sudo killal
   也可以用浏览器打开 [ESP Web Flasher](https://espressif.github.io/esptool-js/)，把同一个文件写到 `0x0`。
 - **从源码构建**：`cd firmware && ./tools/validate.sh`（需要 ESP-IDF 5.5.3），产物是 `firmware/build/AI-Passport-Mic-full.bin`。
 - **按键、界面、续航设置**：见 [firmware/README.zh_CN.md](firmware/README.zh_CN.md)。
+- **配合上游 BeanMic 使用**：固件对 Mac 端来说就是一颗录音豆，而本 App 的蓝牙协议代码与上游 [BeanMic](https://github.com/forrestchang/beanmic) 完全相同，所以用上游 BeanMic 也应该能直接连接。区别是上游需要另外安装 BlackHole（`brew install blackhole-2ch && sudo killall coreaudiod`），输入法里选 `BlackHole 2ch`。推荐用本仓库的 App，不用另装驱动。两个 App 不要同时运行，否则会抢同一台设备。
+- **音质**：AI Passport 推送的是 16 kHz 宽带语音（Opus SILK），足够语音输入使用，但比录音豆的全频带窄；用哪个客户端都一样。
 
 ## 已知限制
 

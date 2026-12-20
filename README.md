@@ -106,6 +106,8 @@ The [`firmware/`](firmware/) directory contains the microphone firmware for Folo
   You can also open [ESP Web Flasher](https://espressif.github.io/esptool-js/) in a browser and write the same file at `0x0`.
 - **Build from source**: `cd firmware && ./tools/validate.sh` (needs ESP-IDF 5.5.3); the output is `firmware/build/AI-Passport-Mic-full.bin`.
 - **Keys, screens, and battery settings**: see [firmware/README.md](firmware/README.md).
+- **Using it with upstream BeanMic**: to the Mac, the firmware looks like a recorder, and this app's Bluetooth protocol code is identical to upstream [BeanMic](https://github.com/forrestchang/beanmic), so upstream BeanMic should connect to it as well. The difference is that upstream needs BlackHole installed separately (`brew install blackhole-2ch && sudo killall coreaudiod`), and you select `BlackHole 2ch` as the input. This repository's app is recommended because it needs no separate driver. Don't run both apps at once, or they will compete for the same device.
+- **Audio quality**: AI Passport streams 16 kHz wideband speech (Opus SILK) — plenty for dictation, but narrower than the recorder's full-band audio, whichever client you use.
 
 ## Known Limitations
 
