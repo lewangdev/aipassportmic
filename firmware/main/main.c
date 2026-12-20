@@ -8,6 +8,8 @@
 //   OK   单击  开麦 / 关麦(息屏时也直接生效);配对请求时为确认配对
 //   ▼ / ▲ 单击  麦克风页 → 设备状态 → 省电设置;设置页内为上下选择,OK 修改
 //   OK   长按  设置页内:返回麦克风页
+//   ▲   长按  切换模式:麦克风 → 键盘 → 空中鼠标(Motion 版)→ 麦克风
+// 键盘 / 鼠标模式下三个键通过蓝牙 HID 直接控制 Mac,见 input_ctrl.h。
 // 省电:操作后亮屏(默认 15 s)→ 暗屏 10 s → 息屏(面板休眠、LVGL 暂停、按键慢速巡检、
 // CPU 自动浅睡眠、BLE 放宽连接参数);长时间未连接 / 空闲 → 深睡,任意键唤醒。
 #include "bsp_audio.h"
@@ -16,6 +18,8 @@
 #include "bsp_display.h"
 #include "bsp_i2c.h"
 #include "bsp_pins.h"
+#include "hid_ble.h"
+#include "input_ctrl.h"
 #include "key_guard.h"
 #include "mic_app.h"
 #include "mic_core.h"
@@ -71,6 +75,8 @@ static volatile int64_t s_last_key_ms;
 static volatile bool s_swallow;
 static volatile bool s_notice;
 static volatile bsp_btn_t s_swallow_btn;
+// 一次按动的全部事件都按"按下那一刻"的去向处理:中途切换模式不会让后半段误触发。
+static bool s_route_hid;
 
 static esp_pm_lock_handle_t s_pm_no_ls;    // 亮屏时禁止浅睡眠(背光 PWM、SPI 刷屏需要时钟)
 static esp_pm_lock_handle_t s_pm_apb;      // 亮屏时保持 APB 80 MHz(LCD 像素时钟)
@@ -149,8 +155,13 @@ static void screen_apply(mic_screen_t target)
     mic_screen_t cur = s_screen;
     if (target == cur) {
         // 息屏中按键巡检可能被一次无效按动唤起过:重新进入慢速巡检。
-        if (cur == MIC_SCREEN_OFF && !bsp_button_idle_poll_active() && now_ms() - s_last_key_ms > 1000) {
-            (void)bsp_button_set_idle_poll(true);
+        // 鼠标模式除外:点击要即时响应,保持全速轮询。
+        if (cur == MIC_SCREEN_OFF) {
+            const bool mouse = input_ctrl_mode() == INPUT_MODE_MOUSE;
+            if (mouse && bsp_button_idle_poll_active()) (void)bsp_button_set_idle_poll(false);
+            else if (!mouse && !bsp_button_idle_poll_active() && now_ms() - s_last_key_ms > 1000) {
+                (void)bsp_button_set_idle_poll(true);
+            }
         }
         return;
     }
@@ -159,7 +170,7 @@ static void screen_apply(mic_screen_t target)
         mic_ui_reset();
         if (bsp_display_set_sleep(true) != ESP_OK) ESP_LOGW(TAG, "面板休眠失败");
         pm_hold(false);
-        (void)bsp_button_set_idle_poll(true);
+        if (input_ctrl_mode() != INPUT_MODE_MOUSE) (void)bsp_button_set_idle_poll(true);
         s_screen = MIC_SCREEN_OFF;
         ESP_LOGI(TAG, "息屏,空闲堆 %u B", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
         return;
@@ -211,6 +222,7 @@ static bool enter_deep_sleep(mic_sleep_reason_t reason)
 
     // 2. 结束收音、通知 Mac、关闭 BLE。
     s_input_ready = false;
+    input_ctrl_prepare_sleep();          // 先抬起键鼠按键、关陀螺仪,再断开 BLE
     mic_core_prepare_sleep();
 
     // 3. 三键共用的 GPIO0 是唤醒脚:按住时低电平唤醒条件立刻成立,等松手(最多 5 s)。
@@ -256,7 +268,7 @@ static void power_task(void *arg)
             .last_wake_ms = snap.last_wake_ms,
             .last_active_ms = snap.last_active_ms,
             .link_change_ms = snap.link_change_ms,
-            .connected = snap.link == MIC_LINK_CONNECTED,
+            .connected = snap.link == MIC_LINK_CONNECTED || hid_ble_host_attached(),
             .recording = snap.state != MIC_STATE_OFF,
             .usb_powered = s_usb,
             .hold_awake = snap.bind_pending,
@@ -288,10 +300,19 @@ static void process_input(const input_event_t *in)
         const bool home_ok = in->btn == BSP_BTN_OK && mic_ui_on_home();
         s_swallow = s_notice || (s_screen != MIC_SCREEN_ON && !home_ok);
         s_swallow_btn = in->btn;
+        s_route_hid = !s_notice && !mic_core_bind_pending() && input_ctrl_mode() != INPUT_MODE_MIC;
     }
     s_last_key_ms = now_ms();
     mic_core_note_user();
     if (s_screen != MIC_SCREEN_ON && s_power_task) xTaskNotifyGive(s_power_task);   // 立即亮屏
+    if (s_route_hid) {                   // 键鼠模式:息屏时按键也直接生效
+        input_ctrl_key(in->btn, in->event);
+        return;
+    }
+    if (in->btn == BSP_BTN_UP && in->event == BSP_BTN_LONG && !s_notice && !mic_core_bind_pending()) {
+        input_ctrl_cycle_mode();
+        return;
+    }
     if (s_swallow && in->btn == s_swallow_btn) return;
     if (mic_ui_key(in->btn, in->event)) return;
     if (in->btn == BSP_BTN_OK && (in->event == BSP_BTN_CLICK || in->event == BSP_BTN_LONG)) {
@@ -364,6 +385,8 @@ void app_main(void)
         return;
     }
     if (bsp_battery_init() != ESP_OK) ESP_LOGW(TAG, "电量计不可用");
+
+    if (input_ctrl_init(mic_core_input_changed) != ESP_OK) ESP_LOGE(TAG, "键鼠模式不可用");
 
     ESP_LOGI(TAG, "启动 BLE 前空闲堆 %u B", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
     if (mic_core_start() != ESP_OK) {

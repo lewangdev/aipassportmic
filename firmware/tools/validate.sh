@@ -112,6 +112,13 @@ run_static_checks() {
     "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Imain \
         tests/test_mic_policy.c main/mic_policy.c -o "${test_dir}/test_mic_policy"
     "${test_dir}/test_mic_policy"
+    # Keyboard / air-mouse modes: key gestures, keymap wire format, gyro pointer.
+    "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Imain \
+        tests/test_keymap.c main/keymap.c -o "${test_dir}/test_keymap"
+    "${test_dir}/test_keymap"
+    "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Imain \
+        tests/test_air_mouse.c main/air_mouse.c -lm -o "${test_dir}/test_air_mouse"
+    "${test_dir}/test_air_mouse"
     PYTHONDONTWRITEBYTECODE=1 python3 tests/test_sc_client_compat.py
     "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Icomponents/bsp/src \
         tests/test_bsp_display_rounding.c components/bsp/src/bsp_display_rounding.c \

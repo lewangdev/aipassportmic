@@ -4,11 +4,14 @@
 //   麦克风页  中央大圆盘就是麦克风:关闭时灰色,收音时变红,外圈随音量跳动;
 //             下方显示状态 / 收音计时与是否在推流,底部是按键提示或临时提示。
 //   设备状态  连接、加密、信号、电量、供电、累计收音、MAC、固件。
+//   键盘页    键盘模式的主页:三个键当前的单击 / 双击 / 长按动作,刚触发的动作高亮。
+//   鼠标页    鼠标模式的主页:光标状态与按键说明。
 //   省电设置  亮屏时长、未连接休眠、空闲休眠、立即休眠;底部显示还有多久自动休眠。
 // 顶栏(所有页面):左侧蓝牙状态,右侧电量(USB 供电时带闪电)。
 #include "mic_ui.h"
 
 #include "bsp_display.h"
+#include "input_ctrl.h"
 #include "mic_app.h"
 #include "mic_core.h"
 #include "lvgl.h"
@@ -43,6 +46,8 @@ typedef enum {
     PAGE_MIC = 0,
     PAGE_INFO,
     PAGE_POWER,
+    PAGE_KEYS,
+    PAGE_MOUSE,
     PAGE_COUNT,
 } page_t;
 
@@ -82,6 +87,11 @@ static lv_obj_t *s_items[ITEM_COUNT];
 static lv_obj_t *s_item_val[ITEM_COUNT];
 static lv_obj_t *s_power_note;
 static int s_cursor;
+
+// 键盘页 / 鼠标页
+static lv_obj_t *s_key_act[KM_KEYS];
+static lv_obj_t *s_key_hint;
+static lv_obj_t *s_ms_disk, *s_ms_icon, *s_ms_title, *s_ms_sub, *s_ms_hint;
 
 // 浮层
 static lv_obj_t *s_bind_modal;
@@ -300,6 +310,42 @@ static void build_power_page(lv_obj_t *p)
     lv_obj_align(h, LV_ALIGN_TOP_MID, 0, 282);
 }
 
+static void build_keys_page(lv_obj_t *p)
+{
+    static const char *const ICONS[KM_KEYS] = { LV_SYMBOL_UP, LV_SYMBOL_DOWN, "OK" };
+    lv_obj_t *t = label(p, &s_f24, C_TEXT, "键盘模式");
+    lv_obj_set_pos(t, 24, 42);
+    for (int i = 0; i < KM_KEYS; i++) {
+        lv_obj_t *card = box(p, 200, 64, 10, C_CARD);
+        lv_obj_set_pos(card, 20, 74 + i * 68);
+        lv_obj_t *k = label(card, &s_f16, C_BLUE, ICONS[i]);
+        lv_obj_align(k, LV_ALIGN_LEFT_MID, 12, 0);
+        s_key_act[i] = label(card, &s_f16, C_TEXT, "");
+        lv_obj_set_width(s_key_act[i], 150);
+        lv_label_set_long_mode(s_key_act[i], LV_LABEL_LONG_CLIP);
+        lv_obj_align(s_key_act[i], LV_ALIGN_LEFT_MID, 44, 0);
+    }
+    s_key_hint = label(p, &s_f16, C_DIM, "");
+    lv_obj_align(s_key_hint, LV_ALIGN_TOP_MID, 0, 284);
+}
+
+static void build_mouse_page(lv_obj_t *p)
+{
+    s_ms_disk = box(p, 96, 96, LV_RADIUS_CIRCLE, C_CARD);
+    lv_obj_align(s_ms_disk, LV_ALIGN_TOP_MID, 0, 50);
+    s_ms_icon = label(s_ms_disk, &s_f24, C_TEXT, "");
+    lv_obj_align(s_ms_icon, LV_ALIGN_CENTER, 0, 0);
+    s_ms_title = label(p, &s_f24, C_TEXT, "");
+    lv_obj_align(s_ms_title, LV_ALIGN_TOP_MID, 0, 156);
+    s_ms_sub = label(p, &s_f16, C_SUB, "");
+    lv_obj_align(s_ms_sub, LV_ALIGN_TOP_MID, 0, 188);
+    lv_obj_t *g = label(p, &s_f16, C_SUB,
+                        "OK  左键（按住拖拽）\n" LV_SYMBOL_UP "  右键\n" LV_SYMBOL_DOWN "  按住滚动 · 单击暂停");
+    lv_obj_align(g, LV_ALIGN_TOP_MID, 0, 218);
+    s_ms_hint = label(p, &s_f16, C_DIM, "");
+    lv_obj_align(s_ms_hint, LV_ALIGN_TOP_MID, 0, 284);
+}
+
 static void build_overlays(void)
 {
     // 配对确认浮层
@@ -418,6 +464,9 @@ static void refresh_mic(const mic_snapshot_t *s)
     if (s->toast[0]) {
         set_text(s_hint, s->toast);
         set_color(s_hint, C_AMBER);
+    } else if (s->state == MIC_STATE_OFF && esp_timer_get_time() / 4000000 % 2) {
+        set_text(s_hint, "长按 " LV_SYMBOL_UP " 切换模式");      // 每 4 s 与按键说明交替
+        set_color(s_hint, C_DIM);
     } else {
         snprintf(buf, sizeof(buf), "OK %s   " LV_SYMBOL_DOWN " 更多",
                  s->state == MIC_STATE_OFF ? "开麦" : "关麦");
@@ -504,6 +553,88 @@ static void refresh_power(void)
     set_text(s_power_note, buf);
 }
 
+// 键盘 / 鼠标页底部:临时提示 > 没配对的引导 > 切换模式说明。
+static void refresh_mode_hint(lv_obj_t *hint, const mic_snapshot_t *s, const input_snapshot_t *in)
+{
+    if (s->toast[0]) {
+        set_text(hint, s->toast);
+        set_color(hint, C_AMBER);
+    } else if (!in->hid_attached) {
+        set_text(hint, "请在 Mac 蓝牙设置中连接");
+        set_color(hint, C_AMBER);
+    } else {
+        set_text(hint, "长按 " LV_SYMBOL_UP " 切换模式");
+        set_color(hint, C_DIM);
+    }
+}
+
+static void refresh_keys(const mic_snapshot_t *s, const input_snapshot_t *in)
+{
+    static const char *const G[KM_GESTURES] = { "单击", "双击", "长按" };
+    for (int k = 0; k < KM_KEYS; k++) {
+        char buf[128];
+        size_t n = 0;
+        bool hot = false;
+        buf[0] = 0;
+        for (int g = 0; g < KM_GESTURES; g++) {
+            const km_action_t *a = &in->map.a[k][g];
+            char act[24];
+            if (km_reserved((km_key_t)k, (km_gesture_t)g)) strlcpy(act, "切换模式", sizeof(act));
+            else if (a->type == KM_NONE) continue;
+            else km_label(a, act, sizeof(act));
+            if (in->flash[0] && strcmp(in->flash, act) == 0) hot = true;
+            int w = snprintf(buf + n, sizeof(buf) - n, "%s%s  %s", n ? "\n" : "", G[g], act);
+            if (w < 0 || (size_t)w >= sizeof(buf) - n) break;
+            n += (size_t)w;
+        }
+        set_text(s_key_act[k], n ? buf : "未设置");
+        set_color(s_key_act[k], hot ? C_GREEN : C_TEXT);
+    }
+    refresh_mode_hint(s_key_hint, s, in);
+}
+
+static void refresh_mouse(const mic_snapshot_t *s, const input_snapshot_t *in)
+{
+    const char *title, *sub, *icon = LV_SYMBOL_GPS;
+    uint32_t col = C_CARD;
+    if (in->scrolling) {
+        title = "滚动中";
+        sub = "上下点头或左右转动";
+        icon = LV_SYMBOL_SHUFFLE;
+        col = C_BLUE;
+    } else if (in->mouse == AM_PAUSED) {
+        title = "光标已暂停";
+        sub = "单击 " LV_SYMBOL_DOWN " 恢复";
+        icon = LV_SYMBOL_PAUSE;
+        col = C_AMBER_DK;
+    } else if (in->mouse == AM_CALIBRATING) {
+        title = "正在校准";
+        sub = "请放稳 1 秒";
+        icon = LV_SYMBOL_REFRESH;
+    } else if (in->mouse == AM_RESTING) {
+        title = "鼠标模式";
+        sub = "拿起即可移动光标";
+    } else {
+        title = "鼠标模式";
+        sub = "转动设备移动光标";
+        col = in->buttons ? C_GREEN : C_BLUE;
+    }
+    set_text(s_ms_title, title);
+    set_text(s_ms_sub, sub);
+    set_text(s_ms_icon, icon);
+    set_bg(s_ms_disk, col);
+    refresh_mode_hint(s_ms_hint, s, in);
+}
+
+static page_t home_page(void)
+{
+    switch (input_ctrl_mode()) {
+    case INPUT_MODE_KEYS:  return PAGE_KEYS;
+    case INPUT_MODE_MOUSE: return PAGE_MOUSE;
+    default:               return PAGE_MIC;
+    }
+}
+
 static void show_page(page_t p)
 {
     for (int i = 0; i < PAGE_COUNT; i++) set_hidden(s_pages[i], i != (int)p);
@@ -523,13 +654,20 @@ static void ui_timer_cb(lv_timer_t *t)
     mic_app_power_status(&pw, &usb);
 
     refresh_topbar(&s, usb);
-    if (s_page != PAGE_MIC && esp_timer_get_time() / 1000 - s_page_key_ms > PAGE_RETURN_MS) {
-        show_page(PAGE_MIC);
+    input_snapshot_t in;
+    input_ctrl_snapshot(&in);
+    const page_t home = home_page();
+    const bool sub_page = s_page == PAGE_INFO || s_page == PAGE_POWER;
+    if (s_page != home && (home != PAGE_MIC || !sub_page ||
+                           esp_timer_get_time() / 1000 - s_page_key_ms > PAGE_RETURN_MS)) {
+        show_page(home);
     }
     switch (s_page) {
     case PAGE_MIC: refresh_mic(&s); break;
     case PAGE_INFO: refresh_info(&s, usb); break;
     case PAGE_POWER: refresh_power(); break;
+    case PAGE_KEYS: refresh_keys(&s, &in); break;
+    case PAGE_MOUSE: refresh_mouse(&s, &in); break;
     default: break;
     }
     set_hidden(s_bind_modal, !s.bind_pending);
@@ -554,6 +692,8 @@ esp_err_t mic_ui_init(void)
     build_mic_page(s_pages[PAGE_MIC]);
     build_info_page(s_pages[PAGE_INFO]);
     build_power_page(s_pages[PAGE_POWER]);
+    build_keys_page(s_pages[PAGE_KEYS]);
+    build_mouse_page(s_pages[PAGE_MOUSE]);
     build_topbar();
     build_overlays();
     show_page(PAGE_MIC);
@@ -629,7 +769,7 @@ bool mic_ui_key(bsp_btn_t btn, bsp_btn_ev_t ev)
 void mic_ui_reset(void)
 {
     if (!bsp_lvgl_lock(500)) return;
-    if (s_page != PAGE_MIC) show_page(PAGE_MIC);
+    if (s_page != home_page()) show_page(home_page());
     bsp_lvgl_unlock();
 }
 

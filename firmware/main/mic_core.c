@@ -5,6 +5,8 @@
 //   mic_xfer —— BLE 推流:从内存环形缓冲取帧、加密、分片通知;实时作业跟随收音。
 //   sc_audio —— 采集编码,帧回调直接追加到内存存储(持锁,极短)。
 #include "mic_core.h"
+#include "hid_ble.h"
+#include "input_ctrl.h"
 
 #include "bsp_battery.h"
 #include "mic_store.h"
@@ -42,6 +44,7 @@ static const char *TAG = "mic_core";
 #define CONNECT_FAST_MS      8000          // 刚连接时保持快速连接参数(握手、读信息)
 #define ADV_FAST_MS          60000         // 断开/开机/按键后快速广播的时长
 #define TOAST_MS             2500
+#define MOUSE_LINK_HOLD_MS   10000         // 光标停下后保持鼠标连接参数的时间(避免来回协商)
 
 typedef enum {
     EV_BLE_RX,
@@ -49,6 +52,7 @@ typedef enum {
     EV_BLE_DISCONNECT,
     EV_BLE_SUBSCRIBE,
     EV_KEY,
+    EV_INPUT,
     EV_SLEEP,
 } ev_type_t;
 
@@ -498,6 +502,7 @@ static void handle_cmd(const sc_cmd_t *cmd, void *ctx)
     const bool passive =
         (cmd->type == SC_T_DEVICE && (cmd->id == SC_ID_DEVICE_INFO || cmd->id == SC_ID_SYNC_TIME)) ||
         (is_file && (cmd->id == SC_ID_FILE_LIST || cmd->id == SC_ID_FILE_HEAD)) ||
+        (cmd->type == INPUT_VENDOR_TYPE && cmd->id == INPUT_CMD_GET) ||
         cmd->type == SC_T_SETTINGS;
     if (!passive) {
         lock();
@@ -646,6 +651,13 @@ static void handle_cmd(const sc_cmd_t *cmd, void *ctx)
         }
         break;
 
+    case INPUT_VENDOR_TYPE: {
+        bool ok;
+        n = input_ctrl_vendor(cmd->id, cmd->payload, cmd->payload_len, p, sizeof(p), &ok);
+        send_frame(ok ? 1 : 0, INPUT_VENDOR_TYPE, cmd->id, p, n);
+        break;
+    }
+
     default:
         break;
     }
@@ -670,6 +682,7 @@ static void post(ev_type_t type, const uint8_t *data, size_t len, uint8_t a)
 static void cb_connect(void) { post(EV_BLE_CONNECT, NULL, 0, 0); }
 static void cb_disconnect(void) { post(EV_BLE_DISCONNECT, NULL, 0, 0); }
 static void cb_subscribe(bool on) { post(EV_BLE_SUBSCRIBE, NULL, 0, on); }
+static void cb_hid_change(void) { post(EV_INPUT, NULL, 0, 0); }
 static void cb_rx(const uint8_t *data, size_t len)
 {
     while (len > 0) {
@@ -687,6 +700,7 @@ static void ble_start(void)
         .on_disconnect = cb_disconnect,
         .on_subscribe = cb_subscribe,
         .on_rx = cb_rx,
+        .on_hid_change = cb_hid_change,
     };
     sc_ble_adv_state_t adv = { .bound = s_bound };
     esp_err_t err = sc_ble_start(&cbs, &adv);
@@ -731,6 +745,7 @@ static void tick(void)
         int soc = bsp_battery_soc();
         int mv = bsp_battery_mv();
         uint8_t bucket = sc_battery_bucket(soc);
+        if (soc >= 0) hid_ble_set_battery((uint8_t)soc);
         lock();
         s_battery_soc = soc;
         s_battery_mv = mv;
@@ -785,7 +800,13 @@ static void tick(void)
         if (s_rec_status == SC_REC_RECORDING || s_xfer_busy || t - s_connected_at < CONNECT_FAST_MS) {
             s_fast_until = t + FAST_LINK_HOLD_MS;
         }
-        sc_ble_set_link_mode(t < s_fast_until ? SC_BLE_LINK_FAST : SC_BLE_LINK_IDLE);
+        static int64_t mouse_until;
+        sc_ble_link_mode_t want = input_ctrl_link_pref();
+        if (want == SC_BLE_LINK_MOUSE) mouse_until = t + MOUSE_LINK_HOLD_MS;
+        else if (want == SC_BLE_LINK_KEYS && input_ctrl_mode() == INPUT_MODE_MOUSE && t < mouse_until) want = SC_BLE_LINK_MOUSE;
+        // 鼠标档比快速档更快,推流时不必切回去。
+        if (want != SC_BLE_LINK_MOUSE && t < s_fast_until) want = SC_BLE_LINK_FAST;
+        sc_ble_set_link_mode(want);
     } else {
         lock();
         int64_t since = s_link_change_ms > s_last_active_ms ? s_link_change_ms : s_last_active_ms;
@@ -802,6 +823,8 @@ static void tick(void)
             nvs_commit(h);
             nvs_close(h);
         }
+        input_ctrl_factory_reset();
+        sc_ble_forget_bonds();
         esp_restart();
     }
 }
@@ -841,6 +864,8 @@ static void handle_event(const ev_t *ev)
         s_link_change_ms = t;
         unlock();
         sc_ble_set_adv_slow(false);
+        // 键鼠模式:请 Mac 配对 / 恢复加密(已绑定时无提示)。
+        if (input_ctrl_mode() != INPUT_MODE_MIC) sc_ble_request_security();
         break;
     case EV_BLE_DISCONNECT:
         job_cancel();
@@ -870,6 +895,19 @@ static void handle_event(const ev_t *ev)
     case EV_KEY:
         on_key((bsp_btn_t)ev->a, (bsp_btn_ev_t)ev->b);
         break;
+    case EV_INPUT: {
+        input_mode_t mode = input_ctrl_mode();
+        if (ev->a) {
+            toast(input_mode_name(mode));
+            if (s_connected && mode != INPUT_MODE_MIC) sc_ble_request_security();
+        }
+        if (s_subscribed) {
+            uint8_t st[INPUT_STATE_SIZE];
+            size_t n = input_ctrl_state(st, sizeof(st));
+            if (n) send_frame(1, INPUT_VENDOR_TYPE, INPUT_CMD_GET, st, n);
+        }
+        break;
+    }
     case EV_SLEEP:
         do_sleep_prepare();
         xSemaphoreGive(s_sleep_done);
@@ -929,6 +967,26 @@ void mic_core_key(bsp_btn_t btn, bsp_btn_ev_t ev)
 {
     if (!s_queue) return;
     ev_t e = { .type = EV_KEY, .a = (uint8_t)btn, .b = (uint8_t)ev };
+    xQueueSend(s_queue, &e, 0);
+}
+
+void mic_core_note_activity(void)
+{
+    if (!s_mutex) return;
+    lock();
+    s_last_active_ms = now_ms();
+    unlock();
+}
+
+void mic_core_toggle_mic(void)
+{
+    mic_core_key(BSP_BTN_OK, BSP_BTN_CLICK);
+}
+
+void mic_core_input_changed(bool mode_changed)
+{
+    if (!s_queue) return;
+    ev_t e = { .type = EV_INPUT, .a = mode_changed };
     xQueueSend(s_queue, &e, 0);
 }
 

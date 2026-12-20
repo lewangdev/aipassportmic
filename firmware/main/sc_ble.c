@@ -11,7 +11,9 @@
 #include "freertos/task.h"
 #include "host/ble_gap.h"
 #include "host/ble_hs.h"
+#include "host/ble_store.h"
 #include "host/util/util.h"
+#include "hid_ble.h"
 #include "nimble/nimble_port.h"
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
@@ -19,7 +21,8 @@
 static const char *TAG = "sc_ble";
 
 // 广播名放在扫描响应里;客户端优先用服务 UUID 识别产品,名字只用于显示。
-#define DEVICE_NAME         "soundcore Work"
+#define DEVICE_NAME         "AI Passport Mic"
+#define APPEARANCE_HID      0x03C0      // Generic HID:让系统蓝牙设置把本机当作键鼠列出
 #define D3200_SERVICE_UUID32 0x020CF5DAu
 #define STOP_TIMEOUT_MS     2000
 
@@ -63,7 +66,27 @@ static const struct ble_gap_upd_params LINK_IDLE = {
     .itvl_min = 72, .itvl_max = 96, .latency = 0, .supervision_timeout = 400,
 };
 
+static const struct ble_gap_upd_params LINK_KEYS = {
+    .itvl_min = 12, .itvl_max = 24, .latency = 10, .supervision_timeout = 400,
+};
+static const struct ble_gap_upd_params LINK_MOUSE = {
+    .itvl_min = 9, .itvl_max = 12, .latency = 0, .supervision_timeout = 400,
+};
+
+// NimBLE 没有在公共头文件里声明它(官方示例也是这样引用)。
+void ble_store_config_init(void);
+
 static int gap_event(struct ble_gap_event *event, void *arg);
+
+static const struct ble_gap_upd_params *link_params(sc_ble_link_mode_t mode)
+{
+    switch (mode) {
+    case SC_BLE_LINK_IDLE:  return &LINK_IDLE;
+    case SC_BLE_LINK_KEYS:  return &LINK_KEYS;
+    case SC_BLE_LINK_MOUSE: return &LINK_MOUSE;
+    default:                return &LINK_FAST;
+    }
+}
 
 static int chr_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
 {
@@ -196,6 +219,12 @@ static int advertise(void)
     rsp.name = (const uint8_t *)DEVICE_NAME;
     rsp.name_len = strlen(DEVICE_NAME);
     rsp.name_is_complete = 1;
+    static ble_uuid16_t hid_uuid = BLE_UUID16_INIT(0x1812);
+    rsp.uuids16 = &hid_uuid;
+    rsp.num_uuids16 = 1;
+    rsp.uuids16_is_complete = 0;
+    rsp.appearance = APPEARANCE_HID;
+    rsp.appearance_is_present = 1;
     rc = ble_gap_adv_rsp_set_fields(&rsp);
     if (rc != 0) return rc;
 
@@ -225,6 +254,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             s_conn = event->connect.conn_handle;
             s_mtu = 23;
             s_subscribed = false;
+            hid_ble_on_connect(s_conn);
             struct ble_gap_conn_desc d;
             if (ble_gap_conn_find(s_conn, &d) == 0) {
                 ESP_LOGI(TAG, "已连接 handle=%u 间隔=%u×1.25ms 延迟=%u 超时=%u×10ms", s_conn, d.conn_itvl,
@@ -255,6 +285,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         s_subscribed = false;
         s_mtu = 23;
         s_conn_itvl = 0;
+        hid_ble_on_disconnect();
         if (s_cbs.on_disconnect) s_cbs.on_disconnect();
         restart_adv();
         break;
@@ -264,8 +295,25 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             s_subscribed = event->subscribe.cur_notify != 0;
             ESP_LOGI(TAG, "通知%s", s_subscribed ? "已订阅" : "已取消");
             if (s_cbs.on_subscribe) s_cbs.on_subscribe(s_subscribed);
+        } else if (hid_ble_on_subscribe(event->subscribe.attr_handle, event->subscribe.cur_notify != 0)) {
+            if (s_cbs.on_hid_change) s_cbs.on_hid_change();
         }
         break;
+    case BLE_GAP_EVENT_ENC_CHANGE: {
+        struct ble_gap_conn_desc d;
+        bool enc = event->enc_change.status == 0 &&
+                   ble_gap_conn_find(event->enc_change.conn_handle, &d) == 0 && d.sec_state.encrypted;
+        ESP_LOGI(TAG, "加密 status=%d %s", event->enc_change.status, enc ? "已加密" : "未加密");
+        hid_ble_on_encrypted(enc);
+        if (s_cbs.on_hid_change) s_cbs.on_hid_change();
+        break;
+    }
+    case BLE_GAP_EVENT_REPEAT_PAIRING: {
+        // Mac 端忽略过本设备后重新配对:删掉旧绑定,继续新的配对。
+        struct ble_gap_conn_desc d;
+        if (ble_gap_conn_find(event->repeat_pairing.conn_handle, &d) == 0) ble_store_util_delete_peer(&d.peer_id_addr);
+        return BLE_GAP_REPEAT_PAIRING_RETRY;
+    }
     case BLE_GAP_EVENT_CONN_UPDATE: {
         struct ble_gap_conn_desc d;
         if (ble_gap_conn_find(event->conn_update.conn_handle, &d) == 0) {
@@ -345,6 +393,9 @@ esp_err_t sc_ble_start(const sc_ble_cbs_t *cbs, const sc_ble_adv_state_t *adv)
     ble_svc_gatt_init();
     int rc = ble_gatts_count_cfg(GATT_SVCS);
     if (rc == 0) rc = ble_gatts_add_svcs(GATT_SVCS);
+    if (rc == 0) rc = ble_gatts_count_cfg(HID_BLE_SVCS);
+    if (rc == 0) rc = ble_gatts_add_svcs(HID_BLE_SVCS);
+    if (rc == 0) rc = ble_svc_gap_device_appearance_set(APPEARANCE_HID);
     if (rc == 0) rc = ble_svc_gap_device_name_set(DEVICE_NAME);
     if (rc != 0) {
         ESP_LOGE(TAG, "GATT 注册失败: %d", rc);
@@ -354,6 +405,16 @@ esp_err_t sc_ble_start(const sc_ble_cbs_t *cbs, const sc_ble_adv_state_t *adv)
     }
     ble_hs_cfg.reset_cb = on_reset;
     ble_hs_cfg.sync_cb = on_sync;
+    // 键鼠需要配对:Just Works(无输入输出能力)+ 绑定 + LE Secure Connections。
+    // 麦克风通道不要求加密,未配对时照常工作。
+    ble_hs_cfg.sm_io_cap = BLE_HS_IO_NO_INPUT_OUTPUT;
+    ble_hs_cfg.sm_bonding = 1;
+    ble_hs_cfg.sm_mitm = 0;
+    ble_hs_cfg.sm_sc = 1;
+    ble_hs_cfg.sm_our_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
+    ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
+    ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
+    ble_store_config_init();
     s_want_adv = true;
     if (xTaskCreatePinnedToCore(host_task, "nimble_host", NIMBLE_HS_STACK_SIZE, NULL,
                                 configMAX_PRIORITIES - 4, &s_host_task, NIMBLE_CORE) != pdPASS) {
@@ -409,14 +470,15 @@ void sc_ble_set_link_mode(sc_ble_link_mode_t mode)
 {
     uint16_t c = s_conn;
     if (!s_initialized || c == BLE_HS_CONN_HANDLE_NONE || mode == s_link_mode) return;
-    struct ble_gap_upd_params up = mode == SC_BLE_LINK_FAST ? LINK_FAST : LINK_IDLE;
+    struct ble_gap_upd_params up = *link_params(mode);
     int rc = ble_gap_update_params(c, &up);
     if (rc == BLE_HS_EALREADY) {
         return;     // 上一次参数更新还没完成:不记录,下个 tick 重试
     }
     if (rc == 0) {
         s_link_mode = mode;
-        ESP_LOGI(TAG, "请求连接参数:%s", mode == SC_BLE_LINK_FAST ? "快速(推流)" : "省电(待机)");
+        static const char *const NAMES[] = { "快速(推流)", "省电(待机)", "键盘", "鼠标" };
+        ESP_LOGI(TAG, "请求连接参数:%s", NAMES[mode]);
     } else {
         ESP_LOGW(TAG, "请求连接参数失败: %d", rc);
     }
@@ -447,6 +509,25 @@ void sc_ble_disconnect(void)
 {
     uint16_t c = s_conn;
     if (c != BLE_HS_CONN_HANDLE_NONE) ble_gap_terminate(c, BLE_ERR_REM_USER_CONN_TERM);
+}
+
+esp_err_t sc_ble_request_security(void)
+{
+    uint16_t c = s_conn;
+    if (!s_initialized || c == BLE_HS_CONN_HANDLE_NONE) return ESP_ERR_INVALID_STATE;
+    if (hid_ble_encrypted()) return ESP_OK;
+    int rc = ble_gap_security_initiate(c);
+    if (rc != 0 && rc != BLE_HS_EALREADY) {
+        ESP_LOGW(TAG, "请求配对失败: %d", rc);
+        return ESP_FAIL;
+    }
+    return ESP_OK;
+}
+
+esp_err_t sc_ble_forget_bonds(void)
+{
+    if (!s_initialized) return ESP_ERR_INVALID_STATE;
+    return ble_store_clear() == 0 ? ESP_OK : ESP_FAIL;
 }
 
 #define SEND_HARD_LIMIT_MS 10000

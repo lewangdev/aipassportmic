@@ -19,7 +19,7 @@ so the app needs no device-specific changes.
 1. Flash the firmware (see **Flashing** below). On the Mac, install and start the AI Passport Mic app, enter
    your administrator password once when it offers to install the virtual microphone, then
    select `AI Passport Mic` as the input in System Settings or your dictation tool.
-2. The app scans for and connects to **soundcore Work**. The top-left status turns blue
+2. The app scans for and connects to **AI Passport Mic**. The top-left status turns blue
    (已连接, "connected").
 3. Press **OK** to open the mic: the disk turns red, its outer ring follows the input level,
    and the screen shows a timer and whether audio is reaching the Mac. If a button shortcut
@@ -36,6 +36,40 @@ the screen follows.
 | On the settings page ▲ / ▼ / OK | Select / change; long-press OK returns to the mic page |
 
 While the screen is off or dimmed, ▲/▼ only wake it.
+
+## Keyboard and air-mouse modes
+
+Long-press **▲** to cycle microphone → keyboard → air mouse → microphone. Air mouse appears
+only on the Motion variant (its gyroscope is detected at boot). The mode persists in NVS.
+
+Both modes use standard Bluetooth HID. Connect **AI Passport Mic** once in macOS System
+Settings → Bluetooth, or choose "配对为蓝牙键鼠…" in the app menu. After pairing they work
+without the app; the app is needed only for the microphone and for changing settings.
+
+Default keyboard mapping (change it in the app menu "AI Passport 键鼠"):
+
+| Key | Click | Double-click | Hold |
+| --- | --- | --- | --- |
+| ▲ | Up | – | Switch mode (fixed) |
+| ▼ | Down | – | Backspace (repeats) |
+| OK | Return | Esc | Open / close the mic |
+
+A key with only a click mapping is sent on press with no gesture delay. The three keys share
+one ADC pin, so they cannot be pressed together.
+
+Air mouse controls: turn the device to move the pointer.
+
+| Key | Action |
+| --- | --- |
+| OK | Left button (hold to drag) |
+| ▲ click / hold | Right click / switch mode |
+| ▼ hold | Scroll by tilting or turning |
+| ▼ click | Pause / resume the pointer |
+
+The pointer follows angular velocity, not tilt, and is gravity-compensated, so it stays
+correct when the device is held at an angle. Gyro bias is learned while the device is still;
+leave it still for a second after first entering the mode. Pressing a key briefly freezes the
+pointer so the click does not shift it. The algorithm is in `main/air_mouse.c`.
 
 ## Screens
 
