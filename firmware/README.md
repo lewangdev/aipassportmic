@@ -162,6 +162,13 @@ cd firmware
 
 The merged image is `firmware/build/AI-Passport-Mic-full.bin`; flash it at `0x0` as well.
 
+The default UI is Chinese. The English edition is the same source plus a patch that only
+replaces UI strings. Apply it from the repository root, then build as above:
+
+```bash
+git apply firmware/patches/english-ui.patch
+```
+
 ## Verification status
 
 - Host tests: `mic_store`, `mic_policy`, BSP slow key polling, `sc_proto`, `sc_ring`.

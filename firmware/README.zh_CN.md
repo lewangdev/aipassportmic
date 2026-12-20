@@ -145,6 +145,12 @@ cd firmware
 
 合并镜像位于 `firmware/build/AI-Passport-Mic-full.bin`,同样从 `0x0` 烧录。
 
+界面默认中文。英文版用同一份源码加一个只替换界面文案的补丁(在仓库根目录执行,再按上面步骤构建):
+
+```bash
+git apply firmware/patches/english-ui.patch
+```
+
 ## 验证情况
 
 - Host 测试:`mic_store`、`mic_policy`、BSP 按键慢速巡检、`sc_proto`、`sc_ring`;

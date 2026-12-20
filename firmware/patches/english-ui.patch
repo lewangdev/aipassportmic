@@ -1,0 +1,539 @@
+diff --git a/firmware/main/input_ctrl.c b/firmware/main/input_ctrl.c
+index ccd5781..81dcf38 100644
+--- a/firmware/main/input_ctrl.c
++++ b/firmware/main/input_ctrl.c
+@@ -88,9 +88,9 @@ static void unlock(void) { xSemaphoreGive(s_mutex); }
+ const char *input_mode_name(input_mode_t mode)
+ {
+     switch (mode) {
+-    case INPUT_MODE_KEYS:  return "键盘模式";
+-    case INPUT_MODE_MOUSE: return "鼠标模式";
+-    default:               return "麦克风模式";
++    case INPUT_MODE_KEYS:  return "Keyboard mode";
++    case INPUT_MODE_MOUSE: return "Mouse mode";
++    default:               return "Mic mode";
+     }
+ }
+ 
+diff --git a/firmware/main/keymap.c b/firmware/main/keymap.c
+index e186db6..1240fc5 100644
+--- a/firmware/main/keymap.c
++++ b/firmware/main/keymap.c
+@@ -161,7 +161,7 @@ void km_label(const km_action_t *a, char *out, size_t cap)
+         snprintf(out, cap, "%s", consumer_name(a->code));
+         break;
+     case KM_MIC:
+-        snprintf(out, cap, "%s", "开关麦");
++        snprintf(out, cap, "%s", "Mic on/off");
+         break;
+     default:
+         snprintf(out, cap, "-");
+diff --git a/firmware/main/main.c b/firmware/main/main.c
+index 6a4fda8..5e4f5c9 100644
+--- a/firmware/main/main.c
++++ b/firmware/main/main.c
+@@ -193,7 +193,7 @@ static void log_warn(const char *step, esp_err_t err)
+ // 返回 false 表示被用户按键取消。
+ static bool enter_deep_sleep(mic_sleep_reason_t reason)
+ {
+-    static const char *WHY[] = { "", "长时间未连接", "连接空闲", "电量耗尽", "手动" };
++    static const char *WHY[] = { "", "Not connected", "Idle", "Battery empty", "Manual" };
+     ESP_LOGW(TAG, "准备深睡:%s", WHY[reason]);
+ 
+     // 1. 提示 2 秒;期间按任意键取消(电量耗尽除外)。
+@@ -236,7 +236,7 @@ static bool enter_deep_sleep(mic_sleep_reason_t reason)
+         ESP_LOGE(TAG, "按键交回失败,重启");
+         esp_restart();
+     }
+-    log_warn("GPIO 唤醒", esp_deep_sleep_enable_gpio_wakeup(1ULL << BSP_BTN_GPIO, ESP_GPIO_WAKEUP_GPIO_LOW));
++    log_warn("GPIO wake", esp_deep_sleep_enable_gpio_wakeup(1ULL << BSP_BTN_GPIO, ESP_GPIO_WAKEUP_GPIO_LOW));
+ 
+     // 4. 外设进入最低功耗:CW2017 → ES8311 → I2S → I2C → LCD(与 BSP 低功耗约定一致)。
+     log_warn("CW2017", bsp_battery_sleep());
+diff --git a/firmware/main/mic_core.c b/firmware/main/mic_core.c
+index 5dc16b1..81cf480 100644
+--- a/firmware/main/mic_core.c
++++ b/firmware/main/mic_core.c
+@@ -328,7 +328,7 @@ static void xfer_run(const job_t *job)
+     s_xfer_realtime = job->realtime;
+     s_xfer_busy = true;
+     ESP_LOGI(TAG, "BLE %s推流 %lu 从帧 %lu(%s)", job->realtime ? "实时" : "离线",
+-             (unsigned long)job->file_id, (unsigned long)seq, file.encrypt ? "加密" : "明文");
++             (unsigned long)job->file_id, (unsigned long)seq, file.encrypt ? "Security" : "明文");
+     bool done = false;
+     while (job_current(job->gen) && sc_ble_subscribed()) {
+         lock();
+@@ -406,7 +406,7 @@ static bool record_start(void)
+         unlock();
+         memset(key, 0, sizeof(key));
+         if (!ok) {
+-            toast("无法开始收音");
++            toast("Can't start mic");
+             return false;
+         }
+         s_rec_file = id;
+@@ -417,7 +417,7 @@ static bool record_start(void)
+             mic_store_end(&s_store, now_s());
+             unlock();
+         }
+-        toast("麦克风不可用");
++        toast("Mic unavailable");
+         return false;
+     }
+     lock();
+@@ -474,7 +474,7 @@ static void bind_confirm(void)
+     s_bind_pending = false;
+     set_bound(true);
+     send_frame(1, SC_T_BIND, SC_ID_BIND_CONFIRM, NULL, 0);
+-    toast("配对成功");
++    toast("Paired");
+     ESP_LOGI(TAG, "配对已确认");
+ }
+ 
+@@ -533,7 +533,7 @@ static void handle_cmd(const sc_cmd_t *cmd, void *ctx)
+         } else if (cmd->id == SC_ID_RESET) {
+             send_frame(1, SC_T_DEVICE, SC_ID_RESET, NULL, 0);
+             s_reset_at = now_ms() + 500;
+-            toast("恢复出厂设置");
++            toast("Factory reset");
+         } else {
+             send_frame(0, SC_T_DEVICE, cmd->id, NULL, 0);   // OTA 等不支持
+         }
+@@ -544,7 +544,7 @@ static void handle_cmd(const sc_cmd_t *cmd, void *ctx)
+             switch (cmd->payload[0]) {
+             case SC_REC_RECORDING: {
+                 bool was_stopped = s_rec_status == SC_REC_STOPPED;
+-                if (record_start() && was_stopped) toast("Mac 已开麦");
++                if (record_start() && was_stopped) toast("Mic on from Mac");
+                 break;
+             }
+             case SC_REC_PAUSED:
+@@ -553,7 +553,7 @@ static void handle_cmd(const sc_cmd_t *cmd, void *ctx)
+             case SC_REC_STOPPED:
+                 if (s_rec_status != SC_REC_STOPPED) {
+                     record_stop();
+-                    toast("Mac 已关麦");
++                    toast("Mic off from Mac");
+                 }
+                 break;
+             default:
+@@ -613,13 +613,13 @@ static void handle_cmd(const sc_cmd_t *cmd, void *ctx)
+                 // 与原机一致:应答 0x87 后等用户在设备上按键,再发 0x88 确认。
+                 s_bind_deadline = now_ms() + BIND_CONFIRM_MS;
+                 s_bind_pending = true;
+-                toast_for("按 OK 确认配对", BIND_CONFIRM_MS);
++                toast_for("Press OK to pair", BIND_CONFIRM_MS);
+                 ESP_LOGI(TAG, "配对请求:等待按 OK 确认");
+             } else {
+                 s_bind_deadline = 0;
+                 s_bind_pending = false;
+                 set_bound(false);
+-                toast("已解除配对");
++                toast("Unpaired");
+             }
+         }
+         break;
+@@ -720,16 +720,16 @@ static void on_key(bsp_btn_t btn, bsp_btn_ev_t ev)
+     if (btn != BSP_BTN_OK) return;
+     if (s_bind_deadline && (ev == BSP_BTN_CLICK || ev == BSP_BTN_LONG)) {
+         if (s_subscribed) bind_confirm();
+-        else bind_cancel("配对已取消");
++        else bind_cancel("Pairing canceled");
+         return;
+     }
+     if (ev != BSP_BTN_CLICK) return;
+     // OK 单击 = 开/关麦。关麦直接结束本条(18 82 00),Mac 端 App 会收尾并清理临时录音。
+     if (s_rec_status == SC_REC_STOPPED) {
+-        if (record_start()) toast(s_subscribed ? "开始收音" : "开始收音（等待 Mac）");
++        if (record_start()) toast(s_subscribed ? "Mic on" : "Mic on, waiting for Mac");
+     } else {
+         record_stop();
+-        toast("已关麦");
++        toast("Mic off");
+     }
+     send_record_status();
+ }
+@@ -764,14 +764,14 @@ static void tick(void)
+         unlock();
+     }
+ 
+-    if (s_bind_deadline && t > s_bind_deadline) bind_cancel("配对超时");
++    if (s_bind_deadline && t > s_bind_deadline) bind_cancel("Pairing timed out");
+ 
+     // 采集任务打开 codec 失败会自行退出:同步关麦并告诉 Mac,别一直显示收音中。
+     if (s_rec_status == SC_REC_RECORDING && !sc_audio_active()) {
+         ESP_LOGE(TAG, "采集任务已退出,关麦");
+         record_stop();
+         send_record_status();
+-        toast("麦克风不可用");
++        toast("Mic unavailable");
+     }
+ 
+     // 收音中的"活跃":推流中的会话不应被判空闲。
+@@ -789,7 +789,7 @@ static void tick(void)
+             ESP_LOGW(TAG, "收音 %d s 无人接收,自动关麦", ORPHAN_STOP_MS / 1000);
+             record_stop();
+             send_record_status();
+-            toast("无人接收，已自动关麦");
++            toast("No listener, mic off");
+         }
+     } else {
+         s_orphan_since = 0;
+@@ -869,7 +869,7 @@ static void handle_event(const ev_t *ev)
+         break;
+     case EV_BLE_DISCONNECT:
+         job_cancel();
+-        bind_cancel("配对已取消");
++        bind_cancel("Pairing canceled");
+         lock();
+         bool was_subscribed = s_subscribed;
+         s_connected = false;
+@@ -879,7 +879,7 @@ static void handle_event(const ev_t *ev)
+         s_link_change_ms = t;
+         unlock();
+         sc_ble_set_adv_slow(false);
+-        if (was_subscribed) toast("连接已断开");
++        if (was_subscribed) toast("Disconnected");
+         break;
+     case EV_BLE_SUBSCRIBE:
+         lock();
+@@ -888,7 +888,7 @@ static void handle_event(const ev_t *ev)
+         s_link_change_ms = t;
+         unlock();
+         if (s_subscribed) {
+-            toast("已连接");
++            toast("Connected");
+             s_battery_bucket = 0xFF;            // 重新推送一次电量
+         }
+         break;
+diff --git a/firmware/main/mic_ui.c b/firmware/main/mic_ui.c
+index 8da8db9..705f0b8 100644
+--- a/firmware/main/mic_ui.c
++++ b/firmware/main/mic_ui.c
+@@ -269,12 +269,12 @@ static void build_mic_page(lv_obj_t *p)
+ }
+ 
+ static const char *INFO_NAMES[INFO_ROWS] = {
+-    "连接", "加密", "信号", "电量", "供电", "累计收音", "MAC", "固件",
++    "Link", "Security", "Signal", "Battery", "Power", "Mic time", "MAC", "Firmware",
+ };
+ 
+ static void build_info_page(lv_obj_t *p)
+ {
+-    lv_obj_t *t = label(p, &s_f24, C_TEXT, "设备状态");
++    lv_obj_t *t = label(p, &s_f24, C_TEXT, "Status");
+     lv_obj_set_pos(t, 24, 44);
+     for (int i = 0; i < INFO_ROWS; i++) {
+         int y = 84 + i * 23;
+@@ -283,17 +283,17 @@ static void build_info_page(lv_obj_t *p)
+         s_info_val[i] = label(p, &s_f16, C_TEXT, "-");
+         lv_obj_align(s_info_val[i], LV_ALIGN_TOP_RIGHT, -24, y);
+     }
+-    lv_obj_t *h = label(p, &s_f16, C_DIM, LV_SYMBOL_UP " " LV_SYMBOL_DOWN " 翻页   OK 开关麦");
++    lv_obj_t *h = label(p, &s_f16, C_DIM, LV_SYMBOL_UP " " LV_SYMBOL_DOWN " Page   OK Mic on/off");
+     lv_obj_align(h, LV_ALIGN_TOP_MID, 0, 282);
+ }
+ 
+ static const char *ITEM_NAMES[ITEM_COUNT] = {
+-    "亮屏时长", "未连接时休眠", "连接空闲休眠", "立即休眠", "返回",
++    "Screen on", "Sleep if offline", "Sleep if idle", "Sleep now", "Back",
+ };
+ 
+ static void build_power_page(lv_obj_t *p)
+ {
+-    lv_obj_t *t = label(p, &s_f24, C_TEXT, "省电设置");
++    lv_obj_t *t = label(p, &s_f24, C_TEXT, "Power saving");
+     lv_obj_set_pos(t, 24, 44);
+     for (int i = 0; i < ITEM_COUNT; i++) {
+         s_items[i] = box(p, 200, 30, 8, C_BG);
+@@ -306,14 +306,14 @@ static void build_power_page(lv_obj_t *p)
+     }
+     s_power_note = label(p, &s_f16, C_SUB, "");
+     lv_obj_align(s_power_note, LV_ALIGN_TOP_MID, 0, 256);
+-    lv_obj_t *h = label(p, &s_f16, C_DIM, LV_SYMBOL_UP " " LV_SYMBOL_DOWN " 选择   OK 修改");
++    lv_obj_t *h = label(p, &s_f16, C_DIM, LV_SYMBOL_UP " " LV_SYMBOL_DOWN " Select   OK Change");
+     lv_obj_align(h, LV_ALIGN_TOP_MID, 0, 282);
+ }
+ 
+ static void build_keys_page(lv_obj_t *p)
+ {
+     static const char *const ICONS[KM_KEYS] = { LV_SYMBOL_UP, LV_SYMBOL_DOWN, "OK" };
+-    lv_obj_t *t = label(p, &s_f24, C_TEXT, "键盘模式");
++    lv_obj_t *t = label(p, &s_f24, C_TEXT, "Keyboard mode");
+     lv_obj_set_pos(t, 24, 42);
+     for (int i = 0; i < KM_KEYS; i++) {
+         lv_obj_t *card = box(p, 200, 64, 10, C_CARD);
+@@ -340,7 +340,7 @@ static void build_mouse_page(lv_obj_t *p)
+     s_ms_sub = label(p, &s_f16, C_SUB, "");
+     lv_obj_align(s_ms_sub, LV_ALIGN_TOP_MID, 0, 188);
+     lv_obj_t *g = label(p, &s_f16, C_SUB,
+-                        "OK  左键（按住拖拽）\n" LV_SYMBOL_UP "  右键\n" LV_SYMBOL_DOWN "  按住滚动 · 单击暂停");
++                        "OK  Click, hold to drag\n" LV_SYMBOL_UP "  Right-click\n" LV_SYMBOL_DOWN "  Hold: scroll · Tap: pause");
+     lv_obj_align(g, LV_ALIGN_TOP_MID, 0, 218);
+     s_ms_hint = label(p, &s_f16, C_DIM, "");
+     lv_obj_align(s_ms_hint, LV_ALIGN_TOP_MID, 0, 284);
+@@ -353,9 +353,9 @@ static void build_overlays(void)
+     lv_obj_set_style_border_width(s_bind_modal, 2, 0);
+     lv_obj_set_style_border_color(s_bind_modal, lv_color_hex(C_AMBER), 0);
+     lv_obj_align(s_bind_modal, LV_ALIGN_CENTER, 0, -10);
+-    lv_obj_t *t = label(s_bind_modal, &s_f24, C_AMBER, "配对请求");
++    lv_obj_t *t = label(s_bind_modal, &s_f24, C_AMBER, "Pair request");
+     lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 18);
+-    lv_obj_t *d = label(s_bind_modal, &s_f16, C_TEXT, "按 OK 确认配对");
++    lv_obj_t *d = label(s_bind_modal, &s_f16, C_TEXT, "Press OK to pair");
+     lv_obj_align(d, LV_ALIGN_TOP_MID, 0, 66);
+     lv_obj_set_hidden(s_bind_modal, true);
+ 
+@@ -365,11 +365,11 @@ static void build_overlays(void)
+     lv_obj_align(moon, LV_ALIGN_TOP_MID, 0, 70);
+     lv_obj_t *cut = box(s_sleep_layer, 56, 56, LV_RADIUS_CIRCLE, C_BG);
+     lv_obj_align_to(cut, moon, LV_ALIGN_CENTER, 14, -10);
+-    lv_obj_t *st = label(s_sleep_layer, &s_f24, C_TEXT, "即将休眠");
++    lv_obj_t *st = label(s_sleep_layer, &s_f24, C_TEXT, "Going to sleep");
+     lv_obj_align(st, LV_ALIGN_TOP_MID, 0, 160);
+     s_sleep_reason = label(s_sleep_layer, &s_f16, C_SUB, "");
+     lv_obj_align(s_sleep_reason, LV_ALIGN_TOP_MID, 0, 198);
+-    lv_obj_t *wk = label(s_sleep_layer, &s_f16, C_DIM, "按任意键唤醒");
++    lv_obj_t *wk = label(s_sleep_layer, &s_f16, C_DIM, "Press any key to wake");
+     lv_obj_align(wk, LV_ALIGN_TOP_MID, 0, 250);
+     lv_obj_set_hidden(s_sleep_layer, true);
+ }
+@@ -381,10 +381,10 @@ static void refresh_topbar(const mic_snapshot_t *s, bool usb)
+     const char *link;
+     uint32_t col;
+     switch (s->link) {
+-    case MIC_LINK_CONNECTED:   link = "已连接";   col = C_BLUE; break;
+-    case MIC_LINK_CONNECTING:  link = "连接中";   col = C_SUB;  break;
+-    case MIC_LINK_ADVERTISING: link = "等待连接"; col = C_DIM;  break;
+-    default:                   link = "蓝牙关闭"; col = C_DIM;  break;
++    case MIC_LINK_CONNECTED:   link = "Connected";   col = C_BLUE; break;
++    case MIC_LINK_CONNECTING:  link = "Connecting";   col = C_SUB;  break;
++    case MIC_LINK_ADVERTISING: link = "Waiting"; col = C_DIM;  break;
++    default:                   link = "BT off"; col = C_DIM;  break;
+     }
+     set_text(s_link_lbl, link);
+     set_color(s_bt_icon, col);
+@@ -432,9 +432,9 @@ static void refresh_mic(const mic_snapshot_t *s)
+         set_hidden(s_timer, false);
+         fmt_duration(dur, sizeof(dur), s->live_seconds);
+         set_text(s_timer, dur);
+-        set_text(s_sub, s->streaming ? "正在收音 · 已推送到 Mac"
+-                       : connected   ? "正在收音 · 等待 Mac 接收"
+-                                     : "正在收音 · 未连接");
++        set_text(s_sub, s->streaming ? "Live · Streaming to Mac"
++                       : connected   ? "Live · Waiting for Mac"
++                                     : "Live · Not connected");
+         set_color(s_sub, s->streaming ? C_TEXT : C_AMBER);
+         break;
+     case MIC_STATE_PAUSED:
+@@ -443,9 +443,9 @@ static void refresh_mic(const mic_snapshot_t *s)
+         set_arc_main(s_ring, C_AMBER_DK);
+         set_hidden(s_title, false);
+         set_hidden(s_timer, true);
+-        set_text(s_title, "已暂停");
++        set_text(s_title, "Paused");
+         set_color(s_title, C_AMBER);
+-        set_text(s_sub, "按 OK 结束收音");
++        set_text(s_sub, "Press OK to finish");
+         set_color(s_sub, C_SUB);
+         break;
+     default:
+@@ -454,9 +454,9 @@ static void refresh_mic(const mic_snapshot_t *s)
+         set_arc_main(s_ring, connected ? C_TRACK : C_CARD);
+         set_hidden(s_title, false);
+         set_hidden(s_timer, true);
+-        set_text(s_title, "麦克风已关闭");
++        set_text(s_title, "Mic is off");
+         set_color(s_title, C_TEXT);
+-        set_text(s_sub, connected ? "按 OK 开始收音" : "在 Mac 上打开 AI Passport Mic");
++        set_text(s_sub, connected ? "Press OK to talk" : "Open the app on your Mac");
+         set_color(s_sub, C_SUB);
+         break;
+     }
+@@ -465,11 +465,11 @@ static void refresh_mic(const mic_snapshot_t *s)
+         set_text(s_hint, s->toast);
+         set_color(s_hint, C_AMBER);
+     } else if (s->state == MIC_STATE_OFF && esp_timer_get_time() / 4000000 % 2) {
+-        set_text(s_hint, "长按 " LV_SYMBOL_UP " 切换模式");      // 每 4 s 与按键说明交替
++        set_text(s_hint, "Hold " LV_SYMBOL_UP " to switch mode");      // 每 4 s 与按键说明交替
+         set_color(s_hint, C_DIM);
+     } else {
+-        snprintf(buf, sizeof(buf), "OK %s   " LV_SYMBOL_DOWN " 更多",
+-                 s->state == MIC_STATE_OFF ? "开麦" : "关麦");
++        snprintf(buf, sizeof(buf), "OK %s   " LV_SYMBOL_DOWN " More",
++                 s->state == MIC_STATE_OFF ? "Mic on" : "Mic off");
+         set_text(s_hint, buf);
+         set_color(s_hint, C_DIM);
+     }
+@@ -478,11 +478,11 @@ static void refresh_mic(const mic_snapshot_t *s)
+ static void refresh_info(const mic_snapshot_t *s, bool usb)
+ {
+     char buf[40];
+-    set_text(s_info_val[0], s->link == MIC_LINK_CONNECTED   ? "已连接"
+-                          : s->link == MIC_LINK_CONNECTING  ? "连接中"
+-                          : s->link == MIC_LINK_ADVERTISING ? "等待连接" : "蓝牙关闭");
++    set_text(s_info_val[0], s->link == MIC_LINK_CONNECTED   ? "Connected"
++                          : s->link == MIC_LINK_CONNECTING  ? "Connecting"
++                          : s->link == MIC_LINK_ADVERTISING ? "Waiting" : "BT off");
+     if (s->link == MIC_LINK_CONNECTED) {
+-        snprintf(buf, sizeof(buf), "%s · MTU %u", s->session ? "已加密" : "未加密", (unsigned)s->mtu);
++        snprintf(buf, sizeof(buf), "%s · MTU %u", s->session ? "On" : "Off", (unsigned)s->mtu);
+         set_text(s_info_val[1], buf);
+         if (s->conn_itvl_x125) {
+             snprintf(buf, sizeof(buf), "%d dBm · %u ms", (int)s->rssi,
+@@ -501,13 +501,13 @@ static void refresh_info(const mic_snapshot_t *s, bool usb)
+     } else if (s->battery_soc >= 0) {
+         snprintf(buf, sizeof(buf), "%d%%", s->battery_soc);
+     } else {
+-        strlcpy(buf, "不可用", sizeof(buf));
++        strlcpy(buf, "N/A", sizeof(buf));
+     }
+     set_text(s_info_val[3], buf);
+-    set_text(s_info_val[4], usb ? "USB（不休眠）" : "电池");
++    set_text(s_info_val[4], usb ? "USB (no sleep)" : "Battery");
+     uint32_t m = s->total_live_s / 60;
+-    if (m >= 60) snprintf(buf, sizeof(buf), "%lu 小时 %lu 分", (unsigned long)(m / 60), (unsigned long)(m % 60));
+-    else snprintf(buf, sizeof(buf), "%lu 分 %lu 秒", (unsigned long)m, (unsigned long)(s->total_live_s % 60));
++    if (m >= 60) snprintf(buf, sizeof(buf), "%lu h %lu min", (unsigned long)(m / 60), (unsigned long)(m % 60));
++    else snprintf(buf, sizeof(buf), "%lu min %lu s", (unsigned long)m, (unsigned long)(s->total_live_s % 60));
+     set_text(s_info_val[5], buf);
+     snprintf(buf, sizeof(buf), "%02X:%02X:%02X:%02X:%02X:%02X", s->mac[0], s->mac[1], s->mac[2],
+              s->mac[3], s->mac[4], s->mac[5]);
+@@ -524,12 +524,12 @@ static void refresh_power(void)
+     mic_app_settings_get(&set);
+     mic_app_power_status(&pw, &usb);
+ 
+-    snprintf(buf, sizeof(buf), "%u 秒", (unsigned)set.screen_on_s);
++    snprintf(buf, sizeof(buf), "%u s", (unsigned)set.screen_on_s);
+     set_text(s_item_val[ITEM_SCREEN], buf);
+-    snprintf(buf, sizeof(buf), "%u 分钟", (unsigned)set.disc_sleep_min);
++    snprintf(buf, sizeof(buf), "%u min", (unsigned)set.disc_sleep_min);
+     set_text(s_item_val[ITEM_DISC], buf);
+-    if (set.idle_sleep_min) snprintf(buf, sizeof(buf), "%u 分钟", (unsigned)set.idle_sleep_min);
+-    else strlcpy(buf, "从不", sizeof(buf));
++    if (set.idle_sleep_min) snprintf(buf, sizeof(buf), "%u min", (unsigned)set.idle_sleep_min);
++    else strlcpy(buf, "Never", sizeof(buf));
+     set_text(s_item_val[ITEM_IDLE], buf);
+     set_text(s_item_val[ITEM_SLEEP_NOW], LV_SYMBOL_RIGHT);
+     set_text(s_item_val[ITEM_BACK], LV_SYMBOL_LEFT);
+@@ -542,13 +542,13 @@ static void refresh_power(void)
+     }
+ 
+     if (usb) {
+-        strlcpy(buf, "USB 供电中，不会自动休眠", sizeof(buf));
++        strlcpy(buf, "USB power: no auto-sleep", sizeof(buf));
+     } else if (pw.sleep_in_s < 0) {
+-        strlcpy(buf, "收音中，不会自动休眠", sizeof(buf));
++        strlcpy(buf, "Mic live: no auto-sleep", sizeof(buf));
+     } else if (pw.sleep_in_s >= 60) {
+-        snprintf(buf, sizeof(buf), "%ld 分钟后自动休眠", (long)((pw.sleep_in_s + 59) / 60));
++        snprintf(buf, sizeof(buf), "Auto-sleep in %ld min", (long)((pw.sleep_in_s + 59) / 60));
+     } else {
+-        snprintf(buf, sizeof(buf), "%ld 秒后自动休眠", (long)pw.sleep_in_s);
++        snprintf(buf, sizeof(buf), "Auto-sleep in %ld s", (long)pw.sleep_in_s);
+     }
+     set_text(s_power_note, buf);
+ }
+@@ -560,17 +560,17 @@ static void refresh_mode_hint(lv_obj_t *hint, const mic_snapshot_t *s, const inp
+         set_text(hint, s->toast);
+         set_color(hint, C_AMBER);
+     } else if (!in->hid_attached) {
+-        set_text(hint, "请在 Mac 蓝牙设置中连接");
++        set_text(hint, "Pair in Mac Bluetooth");
+         set_color(hint, C_AMBER);
+     } else {
+-        set_text(hint, "长按 " LV_SYMBOL_UP " 切换模式");
++        set_text(hint, "Hold " LV_SYMBOL_UP " to switch mode");
+         set_color(hint, C_DIM);
+     }
+ }
+ 
+ static void refresh_keys(const mic_snapshot_t *s, const input_snapshot_t *in)
+ {
+-    static const char *const G[KM_GESTURES] = { "单击", "双击", "长按" };
++    static const char *const G[KM_GESTURES] = { "Click", "Double", "Hold" };
+     for (int k = 0; k < KM_KEYS; k++) {
+         char buf[128];
+         size_t n = 0;
+@@ -579,7 +579,7 @@ static void refresh_keys(const mic_snapshot_t *s, const input_snapshot_t *in)
+         for (int g = 0; g < KM_GESTURES; g++) {
+             const km_action_t *a = &in->map.a[k][g];
+             char act[24];
+-            if (km_reserved((km_key_t)k, (km_gesture_t)g)) strlcpy(act, "切换模式", sizeof(act));
++            if (km_reserved((km_key_t)k, (km_gesture_t)g)) strlcpy(act, "Switch mode", sizeof(act));
+             else if (a->type == KM_NONE) continue;
+             else km_label(a, act, sizeof(act));
+             if (in->flash[0] && strcmp(in->flash, act) == 0) hot = true;
+@@ -587,7 +587,7 @@ static void refresh_keys(const mic_snapshot_t *s, const input_snapshot_t *in)
+             if (w < 0 || (size_t)w >= sizeof(buf) - n) break;
+             n += (size_t)w;
+         }
+-        set_text(s_key_act[k], n ? buf : "未设置");
++        set_text(s_key_act[k], n ? buf : "Not set");
+         set_color(s_key_act[k], hot ? C_GREEN : C_TEXT);
+     }
+     refresh_mode_hint(s_key_hint, s, in);
+@@ -598,25 +598,25 @@ static void refresh_mouse(const mic_snapshot_t *s, const input_snapshot_t *in)
+     const char *title, *sub, *icon = LV_SYMBOL_GPS;
+     uint32_t col = C_CARD;
+     if (in->scrolling) {
+-        title = "滚动中";
+-        sub = "上下点头或左右转动";
++        title = "Scrolling";
++        sub = "Tilt or turn to scroll";
+         icon = LV_SYMBOL_SHUFFLE;
+         col = C_BLUE;
+     } else if (in->mouse == AM_PAUSED) {
+-        title = "光标已暂停";
+-        sub = "单击 " LV_SYMBOL_DOWN " 恢复";
++        title = "Paused";
++        sub = "Tap " LV_SYMBOL_DOWN " to resume";
+         icon = LV_SYMBOL_PAUSE;
+         col = C_AMBER_DK;
+     } else if (in->mouse == AM_CALIBRATING) {
+-        title = "正在校准";
+-        sub = "请放稳 1 秒";
++        title = "Calibrating";
++        sub = "Hold still for 1 second";
+         icon = LV_SYMBOL_REFRESH;
+     } else if (in->mouse == AM_RESTING) {
+-        title = "鼠标模式";
+-        sub = "拿起即可移动光标";
++        title = "Mouse mode";
++        sub = "Pick up to move";
+     } else {
+-        title = "鼠标模式";
+-        sub = "转动设备移动光标";
++        title = "Mouse mode";
++        sub = "Turn to move the cursor";
+         col = in->buttons ? C_GREEN : C_BLUE;
+     }
+     set_text(s_ms_title, title);
+@@ -778,10 +778,10 @@ void mic_ui_show_sleep(mic_sleep_reason_t reason)
+     if (!bsp_lvgl_lock(500)) return;
+     const char *why;
+     switch (reason) {
+-    case MIC_SLEEP_DISCONNECTED: why = "长时间未连接"; break;
+-    case MIC_SLEEP_IDLE:         why = "长时间未使用"; break;
+-    case MIC_SLEEP_LOW_BATTERY:  why = "电量过低，请充电"; break;
+-    case MIC_SLEEP_MANUAL:       why = "手动休眠"; break;
++    case MIC_SLEEP_DISCONNECTED: why = "Not connected"; break;
++    case MIC_SLEEP_IDLE:         why = "Not in use"; break;
++    case MIC_SLEEP_LOW_BATTERY:  why = "Low battery, please charge"; break;
++    case MIC_SLEEP_MANUAL:       why = "Manual sleep"; break;
+     default:                     why = ""; break;
+     }
+     set_text(s_sleep_reason, why);
+diff --git a/firmware/main/sc_ble.c b/firmware/main/sc_ble.c
+index 66cb91c..18a5185 100644
+--- a/firmware/main/sc_ble.c
++++ b/firmware/main/sc_ble.c
+@@ -477,7 +477,7 @@ void sc_ble_set_link_mode(sc_ble_link_mode_t mode)
+     }
+     if (rc == 0) {
+         s_link_mode = mode;
+-        static const char *const NAMES[] = { "快速(推流)", "省电(待机)", "键盘", "鼠标" };
++        static const char *const NAMES[] = { "fast (stream)", "idle", "keyboard", "mouse" };
+         ESP_LOGI(TAG, "请求连接参数:%s", NAMES[mode]);
+     } else {
+         ESP_LOGW(TAG, "请求连接参数失败: %d", rc);
