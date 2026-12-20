@@ -10,7 +10,7 @@ Apple Silicon 和 T2 芯片的 MacBook 合盖后会从硬件层断开内置麦�
 
 **BeanMic** 是一个轻量的原生 macOS 菜单栏工具，通过蓝牙 BLE 直接接管录音豆的实时加密音频流，本地解密解码后送入 App **自带的虚拟麦克风「AI Passport Mic」**。你电脑上原有的语音输入法（Chatterfly、Typeless、闪电说、Wispr Flow 等）直接选 `AI Passport Mic` 即可收音，不用换输入法，也**不需要另外安装 BlackHole**。
 
-> 同样支持刷了 D3200 兼容麦克风固件的 FoloToy AI Passport：BeanMic 会把它当成录音豆连接，无需任何额外设置。
+> 同样支持 **FoloToy AI Passport**：刷入本仓库提供的麦克风固件后，BeanMic 会把它当成录音豆连接，无需任何额外设置。见下方「[AI Passport 固件](#ai-passport-固件)」。
 
 ## 核心特性
 
@@ -27,6 +27,16 @@ Apple Silicon 和 T2 芯片的 MacBook 合盖后会从硬件层断开内置麦�
   - 停止录音后自动清理设备端产生的临时录音文件，不占存储空间。
   - 支持菜单栏一键 **开机自动启动** 与远程开关收音。
 - **纯本地、无云端**：纯 Swift 实现，不经过任何云端服务器。
+
+## 下载安装（推荐）
+
+1. 到 [GitHub Releases](https://github.com/lewangdev/aipassportmic/releases) 下载最新的 `BeanMic-<版本>-macOS.zip`，解压后把 `BeanMic.app` 拖进「应用程序」文件夹。
+2. 这个 App 没有经过 Apple 公证，第一次打开会被系统拦截。任选一种方式放行：
+   - 打开 **系统设置 → 隐私与安全性**，在页面下方找到 BeanMic 的提示，点「仍要打开」；或者
+   - 在终端执行：`xattr -dr com.apple.quarantine /Applications/BeanMic.app`
+3. 打开 BeanMic，然后按下面的「[使用步骤](#使用步骤)」操作。
+
+想自己从源码编译，看下面两节。
 
 ## 环境准备
 
@@ -73,6 +83,21 @@ sudo rm -rf /Library/Audio/Plug-Ins/HAL/BeanMicAudio.driver && sudo killall core
 - 兼容旧用法：没有安装内置驱动时，BeanMic 会退回使用已安装的 `BlackHole 2ch`。
 - 只想编译 App、不编译驱动时：`BEANMIC_SKIP_DRIVER=1 ./scripts/build-app.sh`。
 
+## AI Passport 固件
+
+本仓库的 [`firmware/`](firmware/) 目录是 FoloToy AI Passport 的麦克风固件：它让 AI Passport 以录音豆（D3200）的身份广播，BeanMic 不用改就能连接。设备上有深色界面（麦克风 / 设备状态 / 省电设置三页），按 OK 开关麦，长时间不用会自动息屏和深睡，任意键唤醒。
+
+- **下载**：[GitHub Releases](https://github.com/lewangdev/aipassportmic/releases) 里的 `AI-Passport-Mic-firmware-<版本>.bin`。
+- **烧录**：这是完整的合并镜像，从地址 `0x0` 写入（会覆盖设备原有固件和设置）：
+
+  ```bash
+  pip install esptool
+  python -m esptool --chip esp32c3 write_flash 0x0 AI-Passport-Mic-firmware-<版本>.bin
+  ```
+
+  也可以用浏览器打开 [ESP Web Flasher](https://espressif.github.io/esptool-js/)，把同一个文件写到 `0x0`。
+- **按键、界面、续航设置和从源码构建**：见 [firmware/README.zh_CN.md](firmware/README.zh_CN.md)。
+
 ## 已知限制
 
 - 录音豆仅在录音状态下推流，未录音时虚拟麦克风输出静音。
@@ -88,6 +113,6 @@ sudo rm -rf /Library/Audio/Plug-Ins/HAL/BeanMicAudio.driver && sudo killall core
 
 ## 协议
 
-BeanMic 源码采用 [Apache License 2.0](LICENSE)，详见 [NOTICE](NOTICE)。
+BeanMic 源码采用 [Apache License 2.0](LICENSE)，详见 [NOTICE](NOTICE)。`firmware/` 目录下的 AI Passport 固件采用 [MIT License](firmware/LICENSE)（FoloToy）。
 
 App 内打包的虚拟麦克风驱动 `BeanMicAudio.driver` 是基于 BlackHole 的独立程序，遵循 **GPL-3.0**；驱动包内附带了 BlackHole 的许可证（`LICENSE-BlackHole.txt`）和源码出处（`SOURCE.txt`），完整编译方法见 [`scripts/build-driver.sh`](scripts/build-driver.sh)。

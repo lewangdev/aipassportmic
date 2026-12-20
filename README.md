@@ -10,7 +10,7 @@ Apple Silicon and T2 MacBooks physically disconnect the built-in microphone when
 
 **BeanMic** is a lightweight native macOS menu bar app that bridges the recorder's encrypted BLE live audio stream into its **built-in virtual microphone, "AI Passport Mic"**, so any macOS voice input method (Chatterfly, Typeless, Wispr Flow, Superwhisper, Apple Dictation, etc.) or app can use it as a regular external microphone. **No separate BlackHole install is needed.**
 
-> FoloToy AI Passport running the D3200-compatible microphone firmware works too: BeanMic connects to it as a recorder with no extra setup.
+> **FoloToy AI Passport** works too: flash the microphone firmware from this repository and BeanMic connects to it as a recorder with no extra setup. See [AI Passport Firmware](#ai-passport-firmware) below.
 
 ## Features
 
@@ -27,6 +27,16 @@ Apple Silicon and T2 MacBooks physically disconnect the built-in microphone when
   - Auto-cleans temporary recordings from the device when a session stops.
   - Native **Launch at Login** support.
 - **No cloud**: Pure Swift using Apple frameworks (`CoreBluetooth`, `CryptoKit`, `AudioToolbox`, `AVFoundation`, `CoreAudio`).
+
+## Download & Install (recommended)
+
+1. Download the latest `BeanMic-<version>-macOS.zip` from [GitHub Releases](https://github.com/lewangdev/aipassportmic/releases), unzip it, and drag `BeanMic.app` into your Applications folder.
+2. The app is not notarized by Apple, so macOS blocks the first launch. Allow it in either way:
+   - Open **System Settings → Privacy & Security**, find the BeanMic notice near the bottom, and click **Open Anyway**; or
+   - Run in Terminal: `xattr -dr com.apple.quarantine /Applications/BeanMic.app`
+3. Open BeanMic and follow [Setup](#setup) below.
+
+To build from source instead, see the next two sections.
 
 ## Prerequisites
 
@@ -73,6 +83,21 @@ sudo rm -rf /Library/Audio/Plug-Ins/HAL/BeanMicAudio.driver && sudo killall core
 - Backward compatible: when the built-in driver isn't installed, BeanMic falls back to an installed `BlackHole 2ch`.
 - To build only the app without the driver: `BEANMIC_SKIP_DRIVER=1 ./scripts/build-app.sh`.
 
+## AI Passport Firmware
+
+The [`firmware/`](firmware/) directory contains the microphone firmware for FoloToy AI Passport. It makes AI Passport advertise as a soundcore Work (D3200) recorder, so BeanMic connects to it unchanged. The device has a dark on-screen UI (mic, device status, and power-settings pages); press OK to open or close the mic. After a period of inactivity it turns the screen off and then deep-sleeps; any key wakes it.
+
+- **Download**: `AI-Passport-Mic-firmware-<version>.bin` from [GitHub Releases](https://github.com/lewangdev/aipassportmic/releases).
+- **Flash**: it is a complete merged image; write it at address `0x0` (this replaces the firmware and settings on the device):
+
+  ```bash
+  pip install esptool
+  python -m esptool --chip esp32c3 write_flash 0x0 AI-Passport-Mic-firmware-<version>.bin
+  ```
+
+  You can also open [ESP Web Flasher](https://espressif.github.io/esptool-js/) in a browser and write the same file at `0x0`.
+- **Keys, screens, battery settings, and building from source**: see [firmware/README.md](firmware/README.md).
+
 ## Known Limitations
 
 - The recorder only streams live audio while recording; when stopped, the virtual microphone outputs silence.
@@ -88,6 +113,6 @@ sudo rm -rf /Library/Audio/Plug-Ins/HAL/BeanMicAudio.driver && sudo killall core
 
 ## License
 
-BeanMic source code is licensed under the [Apache License 2.0](LICENSE) — see [NOTICE](NOTICE) for third-party attributions and disclaimers.
+BeanMic source code is licensed under the [Apache License 2.0](LICENSE) — see [NOTICE](NOTICE) for third-party attributions and disclaimers. The AI Passport firmware in `firmware/` is licensed under the [MIT License](firmware/LICENSE) (FoloToy).
 
 The bundled virtual microphone driver, `BeanMicAudio.driver`, is a separate program built from BlackHole and is licensed under **GPL-3.0**. The driver bundle includes BlackHole's license (`LICENSE-BlackHole.txt`) and its source reference (`SOURCE.txt`); the exact build steps are in [`scripts/build-driver.sh`](scripts/build-driver.sh).
