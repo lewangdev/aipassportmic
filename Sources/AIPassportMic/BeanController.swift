@@ -725,7 +725,7 @@ final class BeanController {
                 do {
                     _ = try await s.deleteFile(id: fileId) { file in
                         if file.durationSeconds > duration + 8.0 {
-                            throw NSError(domain: "BeanMic.Delete", code: 1,
+                            throw NSError(domain: "AIPassportMic.Delete", code: 1,
                                           userInfo: [NSLocalizedDescriptionKey: "文件时长(\(file.durationSeconds)s)明显大于本次会话(\(duration)s)，跳过删除以保安全"])
                         }
                     }

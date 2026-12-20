@@ -2,30 +2,31 @@
   <a href="README.zh_CN.md">简体中文</a> · <strong>English</strong>
 </p>
 
-# AI Passport Wireless Microphone (for BeanMic)
+# AI Passport Mic Firmware
 
 This firmware turns a FoloToy AI Passport into a **wireless microphone for a Mac**. On the
-Mac, [BeanMic](https://github.com/lewangdev/aipassportmic) receives live Opus audio over BLE,
-decodes it, and feeds BeanMic's built-in virtual microphone, `AI Passport Mic`. Any dictation
+Mac, the [AI Passport Mic app](https://github.com/lewangdev/aipassportmic) receives live Opus
+audio over BLE, decodes it, and feeds its built-in virtual microphone, `AI Passport Mic`. Any dictation
 tool or meeting app that selects `AI Passport Mic` can then use it, even with the MacBook lid
 closed. No separate BlackHole install is needed.
 
-BeanMic was written for the Anker soundcore Work (D3200) recorder. This firmware advertises
-as a D3200 and speaks the same BLE protocol and encryption, so **BeanMic works unchanged**.
+The Mac app derives from BeanMic, which was written for the Anker soundcore Work (D3200)
+recorder. This firmware advertises as a D3200 and speaks the same BLE protocol and encryption,
+so the app needs no device-specific changes.
 
 ## Usage
 
-1. Flash the firmware (see **Flashing** below). On the Mac, install and start BeanMic, enter
+1. Flash the firmware (see **Flashing** below). On the Mac, install and start the AI Passport Mic app, enter
    your administrator password once when it offers to install the virtual microphone, then
    select `AI Passport Mic` as the input in System Settings or your dictation tool.
-2. BeanMic scans for and connects to **soundcore Work**. The top-left status turns blue
+2. The app scans for and connects to **soundcore Work**. The top-left status turns blue
    (已连接, "connected").
 3. Press **OK** to open the mic: the disk turns red, its outer ring follows the input level,
    and the screen shows a timer and whether audio is reaching the Mac. If a button shortcut
-   is configured in BeanMic, it also triggers the dictation tool.
-4. Press **OK** again to close the mic. BeanMic deletes the temporary recording.
+   is configured in the app, it also triggers the dictation tool.
+4. Press **OK** again to close the mic. The app deletes the temporary recording.
 
-BeanMic's menu bar item or the keyboard `fn` key can also open/close the mic from the Mac;
+The app's menu bar item or the keyboard `fn` key can also open/close the mic from the Mac;
 the screen follows.
 
 | Key | Action |
@@ -67,15 +68,15 @@ connected to a computer's USB port. If the mic is open but no Mac is receiving i
 automatically after 60 s.
 
 Connection and advertising intervals are requests; macOS makes the final choice. After waking
-from deep sleep the device advertises again and BeanMic reconnects (its retry back-off is at
+from deep sleep the device advertises again and the app reconnects (its retry back-off is at
 most 15 s).
 
-## Protocol behaviour expected by BeanMic
+## Protocol behaviour expected by the Mac app
 
-- OK opens the mic: push `18 82 01` and `1A 06 <fileId>`; BeanMic requests a `1A 07`
+- OK opens the mic: push `18 82 01` and `1A 06 <fileId>`; the app requests a `1A 07`
   realtime stream.
 - OK closes the mic: end the recording, push `18 82 00` with its duration, and send `1A 0A`
-  after the remaining frames. BeanMic then reads device info (no longer recording) and deletes
+  after the remaining frames. The app then reads device info (no longer recording) and deletes
   the temporary file with `1A 10`.
 - `18 82 01 / 02 / 00` from the Mac start, pause, and end.
 - If a realtime request starts more than 1.5 s behind the newest audio (taking over a live
@@ -125,7 +126,7 @@ cd firmware
 ./tools/validate.sh            # static checks, host tests, firmware build, merged-image check
 ```
 
-The merged image is `firmware/build/FoloToy-AI-Passport-full.bin`; flash it at `0x0` as well.
+The merged image is `firmware/build/AI-Passport-Mic-full.bin`; flash it at `0x0` as well.
 
 ## Verification status
 
@@ -134,9 +135,9 @@ The merged image is `firmware/build/FoloToy-AI-Passport-full.bin`; flash it at `
   Python `cryptography` is installed.
 - The firmware builds and the merged image passes `tools/verify_firmware.py`.
 - Verified on hardware: flashing and boot (display, fuel gauge, ES8311, Opus encoder and BLE
-  all initialize); BeanMic scans, connects, completes the ECDH handshake, and reads the
+  all initialize); the app scans, connects, completes the ECDH handshake, and reads the
   firmware version and battery level.
-- **Not yet verified on hardware**: BeanMic capture and audio quality, key and screen
+- **Not yet verified on hardware**: audio capture through the Mac app and audio quality, key and screen
   behaviour, BLE stability with the screen off and light sleep enabled, measured current per
   state, deep-sleep wake and reconnect time.
 

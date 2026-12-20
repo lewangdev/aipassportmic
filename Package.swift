@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "BeanMic",
+    name: "AIPassportMic",
     platforms: [.macOS(.v14)],
     targets: [
         .target(
@@ -10,9 +10,9 @@ let package = Package(
             path: "Sources/OpenBeanKit"
         ),
         .executableTarget(
-            name: "BeanMic",
+            name: "AIPassportMic",
             dependencies: ["OpenBeanKit"],
-            path: "Sources/BeanMic"
+            path: "Sources/AIPassportMic"
         ),
     ]
 )

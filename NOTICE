@@ -1,5 +1,15 @@
-BeanMic
-Copyright 2026 Jiayuan Zhang
+AI Passport Mic
+Copyright 2026 Le Wang
+
+This product is derived from BeanMic (https://github.com/forrestchang/beanmic),
+licensed under the Apache License, Version 2.0:
+  Copyright 2026 Jiayuan Zhang
+Changes from BeanMic: renamed to AI Passport Mic; added a bundled virtual microphone
+driver and its installer (Sources/AIPassportMic/DriverInstaller.swift,
+scripts/build-driver.sh); AudioBridge binds to the bundled driver by UID.
+
+The AI Passport firmware in firmware/ is licensed under the MIT License:
+  Copyright (c) 2026 FoloToy
 
 This product includes software derived from OpenBeanKit (https://github.com/imraywang/openbean),
 licensed under the Apache License, Version 2.0:
@@ -9,11 +19,11 @@ Modifications to OpenBeanKit (Sources/OpenBeanKit/):
   - Link.swift: added `retrieveConnected()` to attach to peripherals already connected via macOS Bluetooth.
   - Session.swift: added `discardFrames` streaming mode in `TransferState` / `startRealtime` for constant-memory live audio bridging.
 
-Bundled virtual microphone driver (BeanMicAudio.driver):
+Bundled virtual microphone driver (AIPassportMicAudio.driver):
   Built from BlackHole (https://github.com/ExistentialAudio/BlackHole), commit
   fd80bb03a7e64de91f95698acff67168d28ab195, Copyright 2019-2026 Existential Audio Inc.,
   licensed under the GNU General Public License v3.0. It is a separate program loaded by
-  macOS coreaudiod, not linked into BeanMic. It is customized only through build-time
+  macOS coreaudiod, not linked into the app. It is customized only through build-time
   constants (see scripts/build-driver.sh); the BlackHole source is not modified.
 
 Protocol research acknowledgements:

@@ -202,7 +202,7 @@ static int advertise(void)
     struct ble_gap_adv_params params = { 0 };
     params.conn_mode = BLE_GAP_CONN_MODE_UND;
     params.disc_mode = BLE_GAP_DISC_MODE_GEN;
-    // 省电档放宽广播间隔:Mac 端 BeanMic 会主动扫描/直连,多等几百毫秒可以接受。
+    // 省电档放宽广播间隔:Mac 端 App 会主动扫描/直连,多等几百毫秒可以接受。
     params.itvl_min = s_adv_slow ? BLE_GAP_ADV_ITVL_MS(500) : BLE_GAP_ADV_ITVL_MS(100);
     params.itvl_max = s_adv_slow ? BLE_GAP_ADV_ITVL_MS(700) : BLE_GAP_ADV_ITVL_MS(150);
     return ble_gap_adv_start(s_addr_type, NULL, BLE_HS_FOREVER, &params, gap_event, NULL);

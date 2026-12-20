@@ -410,7 +410,7 @@ static void refresh_mic(const mic_snapshot_t *s)
         set_hidden(s_timer, true);
         set_text(s_title, "麦克风已关闭");
         set_color(s_title, C_TEXT);
-        set_text(s_sub, connected ? "按 OK 开始收音" : "在 Mac 上打开 BeanMic");
+        set_text(s_sub, connected ? "按 OK 开始收音" : "在 Mac 上打开 AI Passport Mic");
         set_color(s_sub, C_SUB);
         break;
     }

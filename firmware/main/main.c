@@ -1,8 +1,8 @@
-// main/main.c —— AI Passport 无线麦克风(配合 Mac 端 BeanMic 使用)。
+// main/main.c —— AI Passport Mic 固件(配合 Mac 端 AI Passport Mic App 使用)。
 //
-// BeanMic(github.com/lewangdev/aipassportmic)原本把安克 AI 录音豆 D3200 的 BLE 实时
-// Opus 流桥接到 macOS 的 BlackHole 虚拟声卡。本固件让 AI Passport 以 D3200 的身份工作,
-// BeanMic 不用改就能把它当成 Mac 的无线麦克风(合盖也能用)。
+// Mac 端 App(github.com/lewangdev/aipassportmic,源自 BeanMic)通过 BLE 接收安克 AI 录音豆
+// D3200 的实时 Opus 流,送进 App 自带的虚拟麦克风。本固件让 AI Passport 以 D3200 的身份工作,
+// App 不需要特殊适配就能把它当成 Mac 的无线麦克风(合盖也能用)。
 //
 // 按键:
 //   OK   单击  开麦 / 关麦(息屏时也直接生效);配对请求时为确认配对

@@ -46,7 +46,7 @@ CONFIG_BT_NIMBLE_HOST_BASED_PRIVACY=n
 CONFIG_BT_NIMBLE_NVS_PERSIST=n
 
 # ============================================================================
-# AI Passport 无线麦克风(BeanMic / soundcore Work D3200 协议)
+# AI Passport 无线麦克风(Mac 端 AI Passport Mic App,soundcore Work D3200 协议)
 # ============================================================================
 # 开机初始化显示、电量计、BLE、Opus 编码器,默认 3.5 KB 主任务栈偏紧。
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144

@@ -5,14 +5,14 @@ import Foundation
 enum Log {
     static let dir: URL = {
         let u = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".local/share/beanmic", isDirectory: true)
+            .appendingPathComponent(".local/share/aipassportmic", isDirectory: true)
         try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
         return u
     }()
 
-    static let fileURL: URL = dir.appendingPathComponent("beanmic.log")
+    static let fileURL: URL = dir.appendingPathComponent("aipassportmic.log")
 
-    private static let q = DispatchQueue(label: "beanmic.log")
+    private static let q = DispatchQueue(label: "aipassportmic.log")
     private static let fmt: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withFullDate, .withTime, .withColonSeparatorInTime, .withFractionalSeconds]

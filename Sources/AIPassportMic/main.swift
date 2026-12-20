@@ -12,7 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
-        Log.write("=== BeanMic 启动 ===")
+        Log.write("=== AI Passport Mic 启动 ===")
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         controller.onChange = { [weak self] in self?.refreshUI() }
@@ -42,7 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         controller.stop()
-        Log.write("=== BeanMic 退出 ===")
+        Log.write("=== AI Passport Mic 退出 ===")
     }
 
     private func refreshUI() {
@@ -63,7 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 symbol = "mic.slash"
                 tint = nil
             }
-            let img = NSImage(systemSymbolName: symbol, accessibilityDescription: "BeanMic")
+            let img = NSImage(systemSymbolName: symbol, accessibilityDescription: "AI Passport Mic")
             img?.isTemplate = (tint == nil)
             btn.image = img
             btn.title = ""
@@ -208,7 +208,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
-        let quitItem = NSMenuItem(title: "退出 BeanMic", action: #selector(quitApp), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: "退出 AI Passport Mic", action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
 

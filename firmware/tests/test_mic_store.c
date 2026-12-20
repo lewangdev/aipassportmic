@@ -99,7 +99,7 @@ static void test_rt_start(void)
 {
     mic_store_init(&s);
     assert(mic_store_begin(&s, 9, 0, KEY, NONCE));
-    // 按键开麦后 BeanMic 立即请求 offset 0:从头推(不丢开头的字)。
+    // 按键开麦后 Mac 端 App 立即请求 offset 0:从头推(不丢开头的字)。
     push_frames(20);
     assert(mic_store_rt_start(&s, 9, 0) == 0);
     // 请求偏移在最新附近:照旧。

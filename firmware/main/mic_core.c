@@ -166,7 +166,7 @@ static uint32_t next_file_id(void)
     uint32_t id = (s_time_synced && now > 0) ? (uint32_t)now : 0;
     if (id <= s_last_id) id = s_last_id + 1;
     s_last_id = id;
-    // 文件 id 必须跨重启单调递增(BeanMic 按 id 排序取最新)。每次开麦写一次 NVS。
+    // 文件 id 必须跨重启单调递增(Mac 端 App 按 id 排序取最新)。每次开麦写一次 NVS。
     nvs_save_u32("last_id", id);
     return id;
 }
@@ -206,13 +206,13 @@ static void send_record_status(void)
     uint8_t p[5] = { s_rec_status };
     size_t n = 1;
     if (s_rec_status == SC_REC_STOPPED) {
-        // 停止时附带时长(秒)。BeanMic 把首字节 00 识别为"设备端结束收音"。
+        // 停止时附带时长(秒)。Mac 端 App 把首字节 00 识别为"设备端结束收音"。
         sc_wr32(p + 1, s_rec_file ? file_seconds(s_rec_file) : 0);
         n = 5;
     }
     send_frame(1, SC_T_AUDIO, SC_ID_RECORD, p, n);
     if (s_rec_status == SC_REC_RECORDING && s_rec_file) {
-        // 1A 06:告诉客户端正在录的文件 id(BeanMic 据此开实时流)。
+        // 1A 06:告诉客户端正在录的文件 id(Mac 端 App 据此开实时流)。
         uint8_t q[5];
         sc_wr32(q, s_rec_file);
         q[4] = 1;
@@ -492,7 +492,7 @@ static void handle_cmd(const sc_cmd_t *cmd, void *ctx)
     size_t n;
     ESP_LOGI(TAG, "命令 %02X/%02X len=%u%s", cmd->type, cmd->id, (unsigned)cmd->payload_len,
              cmd->checksum_ok ? "" : " (校验和错误)");
-    // BeanMic 每 5 分钟轮询一次设备信息、对时、文件列表:这些被动查询不算"在用",
+    // Mac 端 App 每 5 分钟轮询一次设备信息、对时、文件列表:这些被动查询不算"在用",
     // 否则连接空闲休眠永远不会触发。
     const bool is_file = cmd->type == SC_T_FILE || cmd->type == SC_T_FILE_ALT;
     const bool passive =
@@ -710,7 +710,7 @@ static void on_key(bsp_btn_t btn, bsp_btn_ev_t ev)
         return;
     }
     if (ev != BSP_BTN_CLICK) return;
-    // OK 单击 = 开/关麦。关麦直接结束本条(18 82 00),BeanMic 会收尾并清理临时录音。
+    // OK 单击 = 开/关麦。关麦直接结束本条(18 82 00),Mac 端 App 会收尾并清理临时录音。
     if (s_rec_status == SC_REC_STOPPED) {
         if (record_start()) toast(s_subscribed ? "开始收音" : "开始收音（等待 Mac）");
     } else {

@@ -2,26 +2,26 @@
   <strong>简体中文</strong> · <a href="README.md">English</a>
 </p>
 
-# AI Passport 无线麦克风(配合 BeanMic)
+# AI Passport Mic 固件
 
 本固件把 FoloToy AI Passport 变成 Mac 的**无线麦克风**。Mac 端用
-[BeanMic](https://github.com/lewangdev/aipassportmic):它通过 BLE 接收实时 Opus 音频,
-解码后送进 BeanMic 自带的虚拟麦克风 `AI Passport Mic`,任何语音输入法或会议软件选
+[AI Passport Mic App](https://github.com/lewangdev/aipassportmic):它通过 BLE 接收实时 Opus 音频,
+解码后送进 App 自带的虚拟麦克风 `AI Passport Mic`,任何语音输入法或会议软件选
 `AI Passport Mic` 就能收音,MacBook 合盖也能用。不需要另外安装 BlackHole。
 
-BeanMic 原本只支持安克 AI 录音豆(soundcore Work / D3200)。本固件让 AI Passport 以
-D3200 的身份广播,沿用同样的 BLE 协议和加密,所以 **BeanMic 不用改**。
+Mac 端 App 源自 BeanMic,原本只支持安克 AI 录音豆(soundcore Work / D3200)。本固件让
+AI Passport 以 D3200 的身份广播,沿用同样的 BLE 协议和加密,所以 App 不需要为它做特殊适配。
 
 ## 使用
 
-1. 烧录固件(见下方「烧录」);在 Mac 上安装并启动 BeanMic,首次启动按提示输入一次管理员
+1. 烧录固件(见下方「烧录」);在 Mac 上安装并启动 AI Passport Mic App,首次启动按提示输入一次管理员
    密码安装虚拟麦克风,再在系统设置或输入法里把麦克风选为 `AI Passport Mic`。
-2. BeanMic 会自动扫描并连接名为 **soundcore Work** 的设备。屏幕左上角变成蓝色“已连接”。
-3. 按 **OK** 开麦:圆盘变红,外圈随音量跳动,显示计时和“已推送到 Mac”。BeanMic 把声音
-   送进 `AI Passport Mic`;如果在 BeanMic 里选了按钮快捷键,它还会同时触发语音输入法。
-4. 再按 **OK** 关麦。BeanMic 会删除这段临时录音。
+2. App 会自动扫描并连接名为 **soundcore Work** 的设备。屏幕左上角变成蓝色“已连接”。
+3. 按 **OK** 开麦:圆盘变红,外圈随音量跳动,显示计时和“已推送到 Mac”。App 把声音
+   送进 `AI Passport Mic`;如果在 App 里选了按钮快捷键,它还会同时触发语音输入法。
+4. 再按 **OK** 关麦。App 会删除这段临时录音。
 
-也可以在 BeanMic 菜单栏或用键盘 `fn` 从 Mac 端开麦、关麦,设备屏幕会同步显示。
+也可以在 App 菜单栏或用键盘 `fn` 从 Mac 端开麦、关麦,设备屏幕会同步显示。
 
 | 按键 | 动作 |
 | --- | --- |
@@ -60,13 +60,13 @@ D3200 的身份广播,沿用同样的 BLE 协议和加密,所以 **BeanMic 不�
 开着麦却没有 Mac 在接收(没连接,或连上了但没拉流)时,60 秒后自动关麦,避免空耗电。
 
 连接参数和广播间隔只是向 Mac 请求,最终由 macOS 决定。深睡唤醒后设备会重新广播,
-BeanMic 自动重连(它的重试间隔最长 15 秒)。
+App 自动重连(它的重试间隔最长 15 秒)。
 
-## 与 BeanMic 的协议约定
+## 与 Mac 端 App 的协议约定
 
-- 按 OK 开麦:推送 `18 82 01` 和 `1A 06 <fileId>`,BeanMic 随即用 `1A 07` 拉实时流。
+- 按 OK 开麦:推送 `18 82 01` 和 `1A 06 <fileId>`,App 随即用 `1A 07` 拉实时流。
 - 按 OK 关麦:直接结束本条录音,推送 `18 82 00`(带时长),推流任务发完剩余帧后发 `1A 0A`。
-  BeanMic 读设备信息(此时不在录音)后用 `1A 10` 删除这条临时录音。
+  App 读设备信息(此时不在录音)后用 `1A 10` 删除这条临时录音。
 - Mac 端发 `18 82 01 / 02 / 00` 分别开始 / 暂停 / 结束。
 - 实时流请求的起点如果比最新音频落后 1.5 秒以上(断线重连后“接管”正在进行的收音),
   只从最新 200 ms 开始推,不会把旧音频灌给 Mac。
@@ -112,7 +112,7 @@ cd firmware
 ./tools/validate.sh            # 静态检查 + host 测试 + 固件构建 + 合并镜像校验
 ```
 
-合并镜像位于 `firmware/build/FoloToy-AI-Passport-full.bin`,同样从 `0x0` 烧录。
+合并镜像位于 `firmware/build/AI-Passport-Mic-full.bin`,同样从 `0x0` 烧录。
 
 ## 验证情况
 
@@ -121,8 +121,8 @@ cd firmware
   客户端逻辑互相校验。
 - 固件可构建,合并镜像通过 `tools/verify_firmware.py`。
 - 真机已验证:烧录与启动正常(屏幕、电量计、ES8311、Opus 编码器、BLE 均初始化成功);
-  BeanMic 能扫描、连接并完成 ECDH 加密握手,读到固件版本与电量。
-- **尚未在真机验证**:BeanMic 实际收音与音质、按键/屏幕交互、息屏与浅睡眠下 BLE 连接的
+  App 能扫描、连接并完成 ECDH 加密握手,读到固件版本与电量。
+- **尚未在真机验证**:App 实际收音与音质、按键/屏幕交互、息屏与浅睡眠下 BLE 连接的
   稳定性、各状态实测电流、深睡唤醒与重连时间。
 
 请仅在自己拥有的硬件上、出于互通目的使用。soundcore 与 Anker 是其各自所有者的商标;

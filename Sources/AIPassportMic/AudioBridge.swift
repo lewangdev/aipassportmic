@@ -115,12 +115,12 @@ final class AudioRingBuffer {
 /// 物理上绝不可能误切到 MacBook 扬声器导致外放啸叫回环。
 ///
 /// 目标设备优先级：
-///   1. BeanMic 自带驱动（BeanMicAudio.driver）的隐藏输出端，按 UID 绑定；
+///   1. App 自带驱动（AIPassportMicAudio.driver）的隐藏输出端，按 UID 绑定；
 ///      用户在输入法里选的是同一驱动的 "AI Passport Mic" 输入设备。
 ///   2. 用户自己安装的 BlackHole 2ch（兼容旧用法）。
 final class AudioBridge {
-    static let builtInOutputUID = "BeanMicAudio_2_UID"
-    static let builtInMicUID = "BeanMicAudio_UID"
+    static let builtInOutputUID = "AIPassportMicAudio_2_UID"
+    static let builtInMicUID = "AIPassportMicAudio_UID"
     static let builtInMicName = "AI Passport Mic"
 
     let targetName: String
@@ -182,7 +182,7 @@ final class AudioBridge {
     private func resolveTarget() -> (id: AudioDeviceID, name: String, mic: String, builtIn: Bool)? {
         if let id = Self.device(forUID: Self.builtInOutputUID), Self.hasOutputChannels(id) {
             let mic = Self.device(forUID: Self.builtInMicUID).flatMap(Self.devicePropertyName) ?? Self.builtInMicName
-            return (id, Self.devicePropertyName(id) ?? "BeanMic Output", mic, true)
+            return (id, Self.devicePropertyName(id) ?? "AI Passport Mic Output", mic, true)
         }
         if let found = Self.findOutputDevice(named: targetName) {
             return (found.id, found.name, found.name, false)
@@ -304,7 +304,7 @@ final class AudioBridge {
         stopInternal(logStop: false)
 
         guard let found = resolveTarget() else {
-            throw NSError(domain: "BeanMic.AudioBridge", code: 1,
+            throw NSError(domain: "AIPassportMic.AudioBridge", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: "未找到虚拟麦克风（\(Self.builtInMicName) / \(targetName)）"])
         }
 
@@ -316,20 +316,20 @@ final class AudioBridge {
             componentFlagsMask: 0
         )
         guard let comp = AudioComponentFindNext(nil, &desc) else {
-            throw NSError(domain: "BeanMic.AudioBridge", code: 2,
+            throw NSError(domain: "AIPassportMic.AudioBridge", code: 2,
                           userInfo: [NSLocalizedDescriptionKey: "系统未找到 HALOutput AudioComponent"])
         }
 
         var auOpt: AudioComponentInstance?
         var err = AudioComponentInstanceNew(comp, &auOpt)
         guard err == noErr, let au = auOpt else {
-            throw NSError(domain: "BeanMic.AudioBridge", code: Int(err),
+            throw NSError(domain: "AIPassportMic.AudioBridge", code: Int(err),
                           userInfo: [NSLocalizedDescriptionKey: "创建 HALOutput 失败 (OSStatus \(err))"])
         }
 
         func fail(_ step: String, _ status: OSStatus) -> NSError {
             AudioComponentInstanceDispose(au)
-            return NSError(domain: "BeanMic.AudioBridge", code: Int(status),
+            return NSError(domain: "AIPassportMic.AudioBridge", code: Int(status),
                            userInfo: [NSLocalizedDescriptionKey: "\(step) 失败 (OSStatus \(status))"])
         }
 

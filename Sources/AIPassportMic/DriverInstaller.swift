@@ -2,14 +2,22 @@
 
 import Foundation
 
-/// 安装 / 更新 / 卸载 App 内置的虚拟麦克风驱动（BeanMicAudio.driver）。
+/// 安装 / 更新 / 卸载 App 内置的虚拟麦克风驱动（AIPassportMicAudio.driver）。
+/// 旧版本（改名前）安装的 BeanMicAudio.driver 会在安装 / 卸载时一并清除，避免出现两个同名麦克风。
 ///
 /// Core Audio 只从 /Library/Audio/Plug-Ins/HAL 加载 HAL 插件，该目录属于 root，
 /// 因此安装需要一次管理员授权（系统密码 / Touch ID 弹窗），之后重启 coreaudiod 让设备出现。
 enum DriverInstaller {
-    static let driverName = "BeanMicAudio.driver"
+    static let driverName = "AIPassportMicAudio.driver"
     static let halDir = "/Library/Audio/Plug-Ins/HAL"
+    static let legacyDriverNames = ["BeanMicAudio.driver"]
     static var installedURL: URL { URL(fileURLWithPath: halDir).appendingPathComponent(driverName) }
+    private static var legacyPaths: [String] {
+        legacyDriverNames.map { URL(fileURLWithPath: halDir).appendingPathComponent($0).path }
+    }
+    static var hasLegacyDriver: Bool {
+        legacyPaths.contains { FileManager.default.fileExists(atPath: $0) }
+    }
 
     static var bundledURL: URL? {
         guard let url = Bundle.main.resourceURL?.appendingPathComponent(driverName),
@@ -27,7 +35,8 @@ enum DriverInstaller {
     static var status: Status {
         guard let bundled = bundledURL else { return .notBundled }
         guard FileManager.default.fileExists(atPath: installedURL.path) else { return .notInstalled }
-        let exe = "Contents/MacOS/BeanMicAudio"
+        if hasLegacyDriver { return .outdated }
+        let exe = "Contents/MacOS/AIPassportMicAudio"
         let a = try? Data(contentsOf: bundled.appendingPathComponent(exe))
         let b = try? Data(contentsOf: installedURL.appendingPathComponent(exe))
         return (a != nil && a == b) ? .installed : .outdated
@@ -43,7 +52,7 @@ enum DriverInstaller {
         let script = [
             "set -e",
             "mkdir -p \(q(halDir))",
-            "rm -rf \(q(dst))",
+            "rm -rf \(q(dst)) \(legacyPaths.map(q).joined(separator: " "))",
             "cp -R \(q(src.path)) \(q(halDir))/",
             "chown -R root:wheel \(q(dst))",
             "chmod -R go-w \(q(dst))",
@@ -51,13 +60,14 @@ enum DriverInstaller {
             restartCoreAudio,
         ].joined(separator: "; ")
         runPrivileged(script,
-                      prompt: "BeanMic 要安装虚拟麦克风「\(AudioBridge.builtInMicName)」。安装时系统声音会中断一两秒。",
+                      prompt: "AI Passport Mic 要安装虚拟麦克风「\(AudioBridge.builtInMicName)」。安装时系统声音会中断一两秒。",
                       completion: completion)
     }
 
     static func uninstall(completion: @escaping @MainActor (String?) -> Void) {
-        let script = "rm -rf \(q(installedURL.path)); \(restartCoreAudio)"
-        runPrivileged(script, prompt: "BeanMic 要卸载虚拟麦克风「\(AudioBridge.builtInMicName)」。",
+        let all = ([installedURL.path] + legacyPaths).map(q).joined(separator: " ")
+        let script = "rm -rf \(all); \(restartCoreAudio)"
+        runPrivileged(script, prompt: "AI Passport Mic 要卸载虚拟麦克风「\(AudioBridge.builtInMicName)」。",
                       completion: completion)
     }
 

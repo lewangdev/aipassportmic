@@ -1,9 +1,9 @@
 // main/mic_core.h —— AI Passport 无线麦克风核心:D3200 协议命令分发、收音状态机、实时推流。
 //
-// 对 Mac 端的 BeanMic 而言,本机就是一颗 soundcore Work(D3200):
-//   - 按 OK 开麦 → 推送 18 82 01 与 1A 06 <fileId>,BeanMic 随即用 1A 07 拉实时流;
-//   - 再按 OK 关麦 → 推送 18 82 00(附时长),BeanMic 收尾并删掉这条临时录音;
-//   - BeanMic 也可以主动发 18 82 01/02/00 开始/暂停/结束(键盘 fn 拉起)。
+// 对 Mac 端 App 而言,本机就是一颗 soundcore Work(D3200):
+//   - 按 OK 开麦 → 推送 18 82 01 与 1A 06 <fileId>,Mac 端 App 随即用 1A 07 拉实时流;
+//   - 再按 OK 关麦 → 推送 18 82 00(附时长),Mac 端 App 收尾并删掉这条临时录音;
+//   - Mac 端 App 也可以主动发 18 82 01/02/00 开始/暂停/结束(键盘 fn 拉起)。
 // 音频只在 RAM 里保留最近几秒(见 mic_store.h),不写闪存。
 #pragma once
 
@@ -14,7 +14,7 @@
 #include "esp_err.h"
 
 #define MIC_FIRMWARE_VERSION "01.00"
-#define MIC_APP_VERSION      "1.0.0"
+#define MIC_APP_VERSION      "1.1.0"
 
 typedef enum {
     MIC_LINK_OFF = 0,           // BLE 未运行
@@ -26,7 +26,7 @@ typedef enum {
 typedef enum {
     MIC_STATE_OFF = 0,          // 麦克风关闭
     MIC_STATE_LIVE,             // 正在收音
-    MIC_STATE_PAUSED,           // 被 Mac 暂停(BeanMic 结束流程中的短暂状态)
+    MIC_STATE_PAUSED,           // 被 Mac 暂停(Mac 端 App 结束流程中的短暂状态)
 } mic_state_t;
 
 typedef struct {
