@@ -78,7 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case (_, .streaming) where controller.streamStalled:
             statusTitle = "音频流中断，正在自动恢复…"
         case (_, .streaming):
-            statusTitle = "正在收音 · BlackHole 2ch"
+            statusTitle = "正在收音 · \(controller.micName)"
         case (.ready, _):
             statusTitle = "已连接 · \(controller.deviceName)"
         case (.connecting, _):
@@ -112,10 +112,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menu.addItem(batEntry)
         }
 
-        if !controller.audioDeviceReady {
-            let audioEntry = NSMenuItem(title: "未检测到虚拟声卡 BlackHole 2ch", action: nil, keyEquivalent: "")
+        if controller.driverBusy {
+            let item = NSMenuItem(title: "正在安装虚拟麦克风…", action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            menu.addItem(item)
+        } else if controller.driverStatus == .notInstalled || controller.driverStatus == .outdated {
+            let title = controller.driverStatus == .outdated
+                ? "更新虚拟麦克风驱动…"
+                : "安装虚拟麦克风「\(AudioBridge.builtInMicName)」…"
+            let item = NSMenuItem(title: title, action: #selector(installDriver), keyEquivalent: "")
+            item.target = self
+            menu.addItem(item)
+        } else if !controller.audioDeviceReady {
+            let audioEntry = NSMenuItem(title: "未检测到虚拟麦克风", action: nil, keyEquivalent: "")
             audioEntry.isEnabled = false
             menu.addItem(audioEntry)
+        } else {
+            let micEntry = NSMenuItem(title: "输入法麦克风请选：\(controller.micName)", action: nil, keyEquivalent: "")
+            micEntry.isEnabled = false
+            menu.addItem(micEntry)
         }
 
         if controller.shortcutMode != .none && !HotkeyManager.isAccessibilityTrusted {
@@ -184,6 +199,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         logItem.target = self
         menu.addItem(logItem)
 
+        if controller.driverStatus == .installed || controller.driverStatus == .outdated {
+            let uninstallItem = NSMenuItem(title: "卸载虚拟麦克风驱动…", action: #selector(uninstallDriver), keyEquivalent: "")
+            uninstallItem.target = self
+            uninstallItem.isEnabled = !controller.driverBusy
+            menu.addItem(uninstallItem)
+        }
+
         menu.addItem(.separator())
 
         let quitItem = NSMenuItem(title: "退出 BeanMic", action: #selector(quitApp), keyEquivalent: "q")
@@ -242,6 +264,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    @objc private func installDriver() {
+        controller.installVirtualMic()
+    }
+
+    @objc private func uninstallDriver() {
+        controller.uninstallVirtualMic()
     }
 
     @objc private func openLog() {

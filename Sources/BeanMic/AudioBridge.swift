@@ -111,14 +111,26 @@ final class AudioRingBuffer {
 }
 
 /// 直接使用 CoreAudio HALOutput AudioUnit（而非 AVAudioEngine / DefaultOutput）
-/// 将音频硬绑定到 BlackHole 2ch：系统切换默认扬声器、插拔显示器或耳机时，
+/// 将音频硬绑定到虚拟声卡：系统切换默认扬声器、插拔显示器或耳机时，
 /// 物理上绝不可能误切到 MacBook 扬声器导致外放啸叫回环。
+///
+/// 目标设备优先级：
+///   1. BeanMic 自带驱动（BeanMicAudio.driver）的隐藏输出端，按 UID 绑定；
+///      用户在输入法里选的是同一驱动的 "AI Passport Mic" 输入设备。
+///   2. 用户自己安装的 BlackHole 2ch（兼容旧用法）。
 final class AudioBridge {
+    static let builtInOutputUID = "BeanMicAudio_2_UID"
+    static let builtInMicUID = "BeanMicAudio_UID"
+    static let builtInMicName = "AI Passport Mic"
+
     let targetName: String
     private let ring = AudioRingBuffer()
     private var audioUnit: AudioComponentInstance?
     private var currentDeviceID: AudioDeviceID?
     private(set) var deviceName: String?
+    /// 用户应在输入法 / 系统设置里选择的麦克风名称
+    private(set) var micName: String?
+    private(set) var usingBuiltInDriver = false
     private var runningFlag = false
 
     var isRunning: Bool {
@@ -142,6 +154,40 @@ final class AudioBridge {
 
     deinit {
         stop()
+    }
+
+    /// 按 UID 查找设备（隐藏设备也能找到）
+    static func device(forUID uid: String) -> AudioDeviceID? {
+        var addr = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyTranslateUIDToDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var cfUID = uid as CFString
+        var id = AudioDeviceID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        let status = withUnsafePointer(to: &cfUID) { qual in
+            AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr,
+                                       UInt32(MemoryLayout<CFString>.size), qual, &size, &id)
+        }
+        guard status == noErr, id != kAudioObjectUnknown else { return nil }
+        return id
+    }
+
+    static var builtInDriverAvailable: Bool {
+        device(forUID: builtInOutputUID) != nil
+    }
+
+    /// 解析当前应绑定的输出设备：自带驱动优先，其次 BlackHole 2ch
+    private func resolveTarget() -> (id: AudioDeviceID, name: String, mic: String, builtIn: Bool)? {
+        if let id = Self.device(forUID: Self.builtInOutputUID), Self.hasOutputChannels(id) {
+            let mic = Self.device(forUID: Self.builtInMicUID).flatMap(Self.devicePropertyName) ?? Self.builtInMicName
+            return (id, Self.devicePropertyName(id) ?? "BeanMic Output", mic, true)
+        }
+        if let found = Self.findOutputDevice(named: targetName) {
+            return (found.id, found.name, found.name, false)
+        }
+        return nil
     }
 
     static func findOutputDevice(named target: String) -> (id: AudioDeviceID, name: String)? {
@@ -211,19 +257,12 @@ final class AudioBridge {
             &actualID,
             &size
         )
-        guard err == noErr,
-              let name = Self.devicePropertyName(actualID),
-              name.localizedCaseInsensitiveContains(targetName) else {
-            return false
-        }
-        return true
+        return err == noErr && actualID != 0 && actualID == currentDeviceID
     }
 
-    /// 确保 BlackHole 2ch 输出端没有被静音或压低（仅操作 BlackHole，不碰任何物理扬声器）
+    /// 确保虚拟声卡输出端没有被静音或压低（currentDeviceID 只会是解析出的虚拟设备，不碰物理扬声器）
     func ensureDeviceUnmutedAndFullVolume() {
-        guard let devID = currentDeviceID,
-              let name = Self.devicePropertyName(devID),
-              name.localizedCaseInsensitiveContains(targetName) else { return }
+        guard let devID = currentDeviceID else { return }
 
         var mute: UInt32 = 0
         var mAddr = AudioObjectPropertyAddress(
@@ -243,6 +282,12 @@ final class AudioBridge {
     }
 
     func ensureRunning() throws {
+        // 运行中途装好了自带驱动：从 BlackHole 切过去
+        if isRunning, !usingBuiltInDriver, Self.builtInDriverAvailable {
+            Log.write("检测到自带虚拟麦克风驱动，切换绑定 → \(Self.builtInMicName)")
+            try rebuildAndStart()
+            return
+        }
         if isRunning {
             ensureDeviceUnmutedAndFullVolume()
             return
@@ -258,9 +303,9 @@ final class AudioBridge {
     private func rebuildAndStart() throws {
         stopInternal(logStop: false)
 
-        guard let found = Self.findOutputDevice(named: targetName) else {
+        guard let found = resolveTarget() else {
             throw NSError(domain: "BeanMic.AudioBridge", code: 1,
-                          userInfo: [NSLocalizedDescriptionKey: "未找到虚拟声卡 \(targetName)"])
+                          userInfo: [NSLocalizedDescriptionKey: "未找到虚拟麦克风（\(Self.builtInMicName) / \(targetName)）"])
         }
 
         var desc = AudioComponentDescription(
@@ -310,10 +355,8 @@ final class AudioBridge {
         var verifySize = UInt32(MemoryLayout<AudioDeviceID>.size)
         err = AudioUnitGetProperty(au, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
                                    &verifyID, &verifySize)
-        guard err == noErr,
-              let verifyName = Self.devicePropertyName(verifyID),
-              verifyName.localizedCaseInsensitiveContains(targetName) else {
-            throw fail("校验目标设备为 \(targetName)", err)
+        guard err == noErr, verifyID == found.id else {
+            throw fail("校验目标设备为 \(found.name)", err)
         }
 
         // 输入给 HALOutput 的渲染格式：48kHz 2ch Float32 非交错
@@ -358,11 +401,13 @@ final class AudioBridge {
 
         audioUnit = au
         currentDeviceID = verifyID
-        deviceName = verifyName
+        deviceName = found.name
+        micName = found.mic
+        usingBuiltInDriver = found.builtIn
         runningFlag = true
         ensureDeviceUnmutedAndFullVolume()
 
-        Log.write("HAL 音频桥接已硬绑定 → \(verifyName) (deviceID=\(verifyID), isRunning=\(isRunning))")
+        Log.write("HAL 音频桥接已硬绑定 → \(found.name)（麦克风：\(found.mic)，deviceID=\(verifyID), isRunning=\(isRunning))")
     }
 
     func stop() {

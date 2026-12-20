@@ -9,6 +9,13 @@ Modifications to OpenBeanKit (Sources/OpenBeanKit/):
   - Link.swift: added `retrieveConnected()` to attach to peripherals already connected via macOS Bluetooth.
   - Session.swift: added `discardFrames` streaming mode in `TransferState` / `startRealtime` for constant-memory live audio bridging.
 
+Bundled virtual microphone driver (BeanMicAudio.driver):
+  Built from BlackHole (https://github.com/ExistentialAudio/BlackHole), commit
+  fd80bb03a7e64de91f95698acff67168d28ab195, Copyright 2019-2026 Existential Audio Inc.,
+  licensed under the GNU General Public License v3.0. It is a separate program loaded by
+  macOS coreaudiod, not linked into BeanMic. It is customized only through build-time
+  constants (see scripts/build-driver.sh); the BlackHole source is not modified.
+
 Protocol research acknowledgements:
   - imraywang/openbean (https://github.com/imraywang/openbean)
   - tacshi/Soundcore (https://github.com/tacshi/Soundcore)

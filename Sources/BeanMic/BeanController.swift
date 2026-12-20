@@ -59,6 +59,11 @@ final class BeanController {
     private(set) var firmware: String? { didSet { onChange?() } }
     private(set) var audioDeviceReady: Bool = false { didSet { onChange?() } }
     private(set) var lastStatusNote: String = "" { didSet { onChange?() } }
+    private(set) var driverStatus: DriverInstaller.Status = DriverInstaller.status { didSet { onChange?() } }
+    private(set) var driverBusy: Bool = false { didSet { onChange?() } }
+
+    /// 用户应在输入法 / 系统设置里选择的麦克风名称
+    var micName: String { audio.micName ?? AudioBridge.builtInMicName }
 
     /// 按官方单次连续录音约 8 小时续航估算剩余可用时长
     var estimatedRemainingHours: Double? {
@@ -134,6 +139,12 @@ final class BeanController {
     func start() {
         setupAudioBridge()
         updateFnWatcher()
+        // 首次启动（或 App 升级带来新驱动）时直接弹授权安装，用户不必单独装虚拟声卡。
+        if driverStatus == .notInstalled || driverStatus == .outdated {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                self?.installVirtualMic()
+            }
+        }
 
         link.sync {
             link.logHandler = { Log.write("BLE: \($0)") }
@@ -185,6 +196,53 @@ final class BeanController {
         updateFnWatcher()
         setupAudioBridge()
         onChange?()
+    }
+
+    func installVirtualMic() {
+        guard !driverBusy else { return }
+        driverBusy = true
+        Log.write("开始安装虚拟麦克风驱动（\(driverStatus)）")
+        DriverInstaller.install { [weak self] err in
+            guard let self else { return }
+            if let err {
+                self.driverBusy = false
+                self.driverStatus = DriverInstaller.status
+                self.lastStatusNote = "虚拟麦克风安装未完成：\(err)"
+                Log.write("虚拟麦克风驱动安装失败：\(err)")
+                return
+            }
+            Log.write("虚拟麦克风驱动已安装，等待 coreaudiod 重新加载")
+            self.waitForBuiltInDriver(attempt: 0)
+        }
+    }
+
+    func uninstallVirtualMic() {
+        guard !driverBusy else { return }
+        driverBusy = true
+        audio.stop()
+        DriverInstaller.uninstall { [weak self] err in
+            guard let self else { return }
+            self.driverBusy = false
+            self.driverStatus = DriverInstaller.status
+            if let err { Log.write("虚拟麦克风驱动卸载失败：\(err)") } else { Log.write("虚拟麦克风驱动已卸载") }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in self?.setupAudioBridge() }
+        }
+    }
+
+    /// coreaudiod 重启后设备出现需要一两秒：轮询最多 15 秒再重新绑定。
+    private func waitForBuiltInDriver(attempt: Int) {
+        if AudioBridge.builtInDriverAvailable || attempt >= 30 {
+            driverBusy = false
+            driverStatus = DriverInstaller.status
+            setupAudioBridge()
+            if !AudioBridge.builtInDriverAvailable {
+                lastStatusNote = "驱动已安装，但系统暂未加载，请稍后点「重新连接」或重启电脑"
+            }
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            self?.waitForBuiltInDriver(attempt: attempt + 1)
+        }
     }
 
     private func setupAudioBridge() {
@@ -485,7 +543,7 @@ final class BeanController {
         }
     }
 
-    // MARK: 实时音频流 → BlackHole 2ch
+    // MARK: 实时音频流 → 虚拟麦克风
 
     private func openLiveAudio(fileId: UInt32, byKeyboard: Bool) {
         guard let s = session else { return }
@@ -528,7 +586,7 @@ final class BeanController {
                     if peak > self.sessionMaxPeak { self.sessionMaxPeak = peak }
                     if self.frameCount == 1 {
                         self.firstFrameTOC = toc
-                        Log.write(String(format: "已收到首帧实时音频并送入 BlackHole 2ch (TOC=0x%02X, samples=%d, peak=%.4f, engineRunning=%@)",
+                        Log.write(String(format: "已收到首帧实时音频并送入虚拟麦克风 (TOC=0x%02X, samples=%d, peak=%.4f, engineRunning=%@)",
                                          toc ?? 0, pcm.frameLength, peak, self.audio.isRunning ? "true" : "false"))
                     }
                 }
@@ -568,7 +626,7 @@ final class BeanController {
 
         // 1. 确保 BlackHole 输出引擎未暂停且未被输入法 ducking 静音
         if !audio.isRunning {
-            Log.write("看门狗：检测到音频引擎暂停，自动重启 → BlackHole 2ch")
+            Log.write("看门狗：检测到音频引擎暂停，自动重启 → 虚拟麦克风")
             try? audio.ensureRunning()
         } else {
             audio.ensureDeviceUnmutedAndFullVolume()
