@@ -1,5 +1,9 @@
 idf_component_register(
     SRCS "main.c"
+         "air_mouse.c"
+         "hid_ble.c"
+         "input_ctrl.c"
+         "keymap.c"
          "mic_core.c"
          "mic_policy.c"
          "mic_store.c"

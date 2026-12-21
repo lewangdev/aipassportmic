@@ -58,6 +58,12 @@ esp_err_t mic_core_start(void);
 void mic_core_key(bsp_btn_t btn, bsp_btn_ev_t ev);
 // 用户有操作(任意键):刷新"活跃"与"亮屏"时间。
 void mic_core_note_user(void);
+// 键鼠模式在用:只刷新"活跃"时间(推迟空闲休眠),不点亮屏幕。
+void mic_core_note_activity(void);
+// 开 / 关麦(键盘模式里映射到"开关麦"的手势)。
+void mic_core_toggle_mic(void);
+// 输入模式 / 设置变化:提示、推送状态给 App、必要时请求配对。只入队,任意任务可调用。
+void mic_core_input_changed(bool mode_changed);
 bool mic_core_bind_pending(void);
 void mic_core_snapshot(mic_snapshot_t *out);
 // 深睡前调用:结束收音、通知 Mac、断开 BLE。阻塞至多约 1 s。

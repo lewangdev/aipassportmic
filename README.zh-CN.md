@@ -95,6 +95,8 @@ sudo rm -rf /Library/Audio/Plug-Ins/HAL/AIPassportMicAudio.driver && sudo killal
 
 本仓库的 [`firmware/`](firmware/) 目录是 FoloToy AI Passport 的麦克风固件：它让 AI Passport 以录音豆（D3200）的身份广播，App 不需要为它做特殊适配。设备上有深色界面（麦克风 / 设备状态 / 省电设置三页），按 OK 开关麦，长时间不用会自动息屏和深睡，任意键唤醒。
 
+长按 ▲ 可以把三个按键变成蓝牙键盘；Motion 版还能当空中鼠标。按键映射和鼠标灵敏度在 App 菜单「AI Passport 键鼠」里设置，详见[固件说明](firmware/README.zh_CN.md#键盘与空中鼠标模式)。
+
 - **下载**：[GitHub Releases](https://github.com/lewangdev/aipassportmic/releases) 里的 `AI-Passport-Mic-firmware-<版本>.bin`。
 - **烧录**：这是完整的合并镜像，从地址 `0x0` 写入（会覆盖设备原有固件和设置）：
 

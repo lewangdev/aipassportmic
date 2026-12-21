@@ -1,7 +1,7 @@
 /*******************************************************************************
  * Size: 44 px
  * Bpp: 4
- * Opts: --font /Users/lewang/Library/Fonts/AlibabaPuHuiTi-3-65-Medium.ttf --size 44 --bpp 4 --format lvgl --no-compress --lv-include lvgl.h --output /Users/lewang/Playground/aipassportmic/ai-passport-mic/assets/fonts/mic_font_num.c --symbols 0123456789:
+ * Opts: --font /Users/lewang/Library/Fonts/AlibabaPuHuiTi-3-65-Medium.ttf --size 44 --bpp 4 --format lvgl --no-compress --lv-include lvgl.h --output /Users/lewang/Playground/aipassportmic/src/firmware/assets/fonts/mic_font_num.c --symbols 0123456789:
  ******************************************************************************/
 
 #ifdef LV_LVGL_H_INCLUDE_SIMPLE
